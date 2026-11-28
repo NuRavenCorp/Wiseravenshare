@@ -17,6 +17,7 @@ import KaraokeTranscriber from "@/components/media/KaraokeTranscriber";
 export default function KaraokeSingView({
   track,
   playbackUrl,
+  playbackStartOffset = 0,
   timedLyrics = [],
   karaokeLines = null,
   vtt = "",
@@ -30,6 +31,7 @@ export default function KaraokeSingView({
   const lineRefs      = useRef([]);
   const relaySocketRef = useRef(null);
   const lrclibRequestRef = useRef("");
+  const initialSeekAppliedRef = useRef(false);
 
   const [activeIndex,      setActiveIndex]      = useState(-1);
   const [activeTokenIndex, setActiveTokenIndex] = useState(-1);
@@ -349,9 +351,16 @@ export default function KaraokeSingView({
     const dur = e.currentTarget.duration;
     e.currentTarget.loop = true;
     if (dur && Number.isFinite(dur)) setDuration(dur);
+    const introTrim = Number.isFinite(playbackStartOffset) && playbackStartOffset > 0
+      ? Math.max(0, Math.min(playbackStartOffset, Math.max(0, (dur || 0) - 0.15)))
+      : 0;
+    if (!initialSeekAppliedRef.current && introTrim > 0) {
+      e.currentTarget.currentTime = introTrim;
+      initialSeekAppliedRef.current = true;
+    }
     e.currentTarget.play().catch(() => {});
     setPlaying(true);
-  }, []);
+  }, [playbackStartOffset]);
 
   useEffect(() => {
     setRelayPlaybackUrl("");
@@ -359,6 +368,7 @@ export default function KaraokeSingView({
     setActiveIndex(-1);
     setActiveTokenIndex(-1);
     lrclibRequestRef.current = "";
+    initialSeekAppliedRef.current = false;
   }, [track?.id, playbackUrl]);
 
   useEffect(() => {

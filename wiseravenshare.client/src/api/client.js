@@ -1255,6 +1255,31 @@ export const apiClient = {
         return requestJson(`/api/karaoke/songs/${encodeURIComponent(id)}/processing-status${q}`, { method: "GET" });
       },
     },
+    uploadPerformance(jobId, recording, {
+      latencyOffsetMs = 0,
+      pitchSemitones = 0,
+      durationSeconds = 0,
+      songTitle = "",
+      artistName = "",
+    } = {}) {
+      const body = new FormData();
+      body.append("recording", recording);
+      body.append("latencyOffsetMs", String(latencyOffsetMs));
+      body.append("pitchSemitones", String(pitchSemitones));
+      body.append("durationSeconds", String(durationSeconds));
+      if (songTitle) body.append("songTitle", songTitle);
+      if (artistName) body.append("artistName", artistName);
+      return requestJson(`/api/karaoke/${encodeURIComponent(jobId)}/performances`, {
+        method: "POST",
+        body,
+      });
+    },
+    sharePerformance(payload = {}) {
+      return requestJson("/api/karaoke/performances/share", {
+        method: "POST",
+        body: JSON.stringify(payload || {}),
+      });
+    },
     recordPlay(trackId) {
       return requestJson(`/api/karaoke/db-catalog/${encodeURIComponent(trackId)}/play`, { method: "POST" });
     },

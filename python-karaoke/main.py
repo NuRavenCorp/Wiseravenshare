@@ -57,6 +57,7 @@ DEMUCS_FALLBACK_MODEL = os.getenv("DEMUCS_FALLBACK_MODEL", "htdemucs_ft")
 # Whisper word-extraction config
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")   # tiny/base/small/medium/large
 WHISPER_LANGUAGE = os.getenv("WHISPER_LANGUAGE", "")  # empty = auto-detect
+TRIM_LEAD_IN_SECONDS = max(0.0, float(os.getenv("TRIM_LEAD_IN_SECONDS", "0.35")))
 
 # Lyric providers
 LRCLIB_BASE = "https://lrclib.net/api"
@@ -331,9 +332,11 @@ async def submit_job(
         "lyrics_text": lyrics_text,
         "fetch_lyrics": fetch_lyrics,
         "instrumental_path": None,
+        "instrumental_mp3_path": None,
         "lrc_path": None,
         "lrc_url": None,
         "instrumental_url": None,
+        "trim_offset": 0.0,
         "error": None,
     }
     _jobs[job_id] = job
@@ -354,16 +357,21 @@ async def get_job(job_id: str, user_id: str = ""):
 
 
 @app.get("/jobs/{job_id}/instrumental")
-async def get_instrumental(job_id: str, user_id: str = ""):
+async def get_instrumental(job_id: str, user_id: str = "", format: str = "wav"):
     job = _jobs.get(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
     if job["status"] != "completed":
         raise HTTPException(409, f"Job status is '{job['status']}', not completed.")
-    path = job.get("instrumental_path")
+    wants_mp3 = format.strip().lower() == "mp3"
+    path = job.get("instrumental_mp3_path") if wants_mp3 else job.get("instrumental_path")
+    if not path and wants_mp3:
+        path = job.get("instrumental_path")
     if not path or not Path(path).exists():
         raise HTTPException(404, "Instrumental file not found on disk.")
-    return FileResponse(path, media_type="audio/wav", filename=f"instrumental_{job_id}.wav")
+    media_type = "audio/mpeg" if str(path).lower().endswith(".mp3") else "audio/wav"
+    extension = "mp3" if media_type == "audio/mpeg" else "wav"
+    return FileResponse(path, media_type=media_type, filename=f"instrumental_{job_id}.{extension}")
 
 
 @app.get("/jobs/{job_id}/lrc")
@@ -600,6 +608,7 @@ async def _process_job(job_id: str) -> None:
     audio_path = job["audio_path"]
 
     try:
+        whisper_result: dict[str, Any] | None = None
         # ── Step 1: Stem separation ───────────────────────────────────────
         # Returns (instrumental_path, vocals_path). Vocals are used for
         # LRC alignment so background music doesn't corrupt word boundaries.
@@ -608,6 +617,10 @@ async def _process_job(job_id: str) -> None:
         )
         job["instrumental_path"] = instrumental_path
         job["vocals_path"] = vocals_path
+        instrumental_mp3_path = await asyncio.get_event_loop().run_in_executor(
+            None, _transcode_to_mp3, instrumental_path, str(job_dir)
+        )
+        job["instrumental_mp3_path"] = instrumental_mp3_path
 
         # ── Step 2: Lyrics acquisition ────────────────────────────────────
         lyrics_text = job.get("lyrics_text", "").strip()
@@ -641,10 +654,17 @@ async def _process_job(job_id: str) -> None:
             except Exception as wex:  # noqa: BLE001
                 log.warning("Whisper fallback transcription failed: %s", wex)
 
+        trim_offset = _estimate_trim_offset_from_lrc(lrc_path)
+        if trim_offset <= 0 and whisper_result:
+            trim_offset = _estimate_trim_offset_from_words(whisper_result, lead_in_seconds=TRIM_LEAD_IN_SECONDS)
+        job["trim_offset"] = trim_offset
+
         # ── Step 4: Upload to Spaces (optional) ───────────────────────────
         if S3_BUCKET and S3_ACCESS_KEY and S3_SECRET_KEY:
+            upload_source = instrumental_mp3_path if instrumental_mp3_path and Path(instrumental_mp3_path).exists() else instrumental_path
+            upload_name = "instrumental.mp3" if str(upload_source).lower().endswith(".mp3") else "instrumental.wav"
             inst_url = await asyncio.get_event_loop().run_in_executor(
-                None, _upload_to_spaces, instrumental_path, job_id, "instrumental.wav"
+                None, _upload_to_spaces, upload_source, job_id, upload_name
             )
             job["instrumental_url"] = inst_url
             if lrc_path:
@@ -674,11 +694,47 @@ def _separate_stems(audio_path: str, output_dir: str, model: str) -> tuple[str, 
     Fallback: demucs full two-stem split via subprocess
     Returns (instrumental_path, vocals_path).
     """
+    prepared_source = _prepare_audio_for_separation(audio_path, output_dir)
     try:
-        return _separate_with_audio_separator(audio_path, output_dir, model)
+        return _separate_with_audio_separator(prepared_source, output_dir, model)
     except Exception as primary_err:
         log.warning("audio-separator failed (%s), falling back to demucs", primary_err)
-        return _separate_with_demucs(audio_path, output_dir)
+        return _separate_with_demucs(prepared_source, output_dir)
+
+
+def _prepare_audio_for_separation(audio_path: str, output_dir: str) -> str:
+    """
+    Ensure a model-friendly source format for stem separation.
+    Demucs and related pipelines behave best with 44.1 kHz stereo PCM WAV.
+    """
+    source_path = Path(audio_path)
+    if source_path.suffix.lower() == ".wav":
+        return audio_path
+
+    import subprocess
+
+    prepared_path = str(Path(output_dir) / "input_prepared.wav")
+    result = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            audio_path,
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            "-vn",
+            prepared_path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if result.returncode != 0 or not Path(prepared_path).exists():
+        log.warning("Input normalization failed, using original source: %s", result.stderr[:240])
+        return audio_path
+    return prepared_path
 
 
 def _separate_with_audio_separator(audio_path: str, output_dir: str, model: str) -> tuple[str, str]:
@@ -785,6 +841,35 @@ def _mix_stems_to_wav(stem_paths: list[str], output_dir: str) -> str:
     return out_path
 
 
+def _transcode_to_mp3(source_path: str, output_dir: str) -> str:
+    """Create a browser-compatible MP3 variant of instrumental output."""
+    import subprocess
+
+    out_path = str(Path(output_dir) / "instrumental.mp3")
+    result = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            source_path,
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            "-ar",
+            "44100",
+            out_path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if result.returncode != 0 or not Path(out_path).exists():
+        log.warning("Instrumental MP3 transcode failed: %s", result.stderr[:320])
+        return ""
+    return out_path
+
+
 # ---------------------------------------------------------------------------
 # Whisper word-level transcription (vocals-only input)
 # ---------------------------------------------------------------------------
@@ -878,6 +963,53 @@ def _fmt_lrc_ts(seconds: float) -> str:
     minutes = int(seconds // 60)
     secs = seconds % 60
     return f"[{minutes:02d}:{secs:05.2f}]"
+
+
+def _estimate_trim_offset_from_lrc(lrc_path: str | None, lead_in_seconds: float = TRIM_LEAD_IN_SECONDS) -> float:
+    if not lrc_path:
+        return 0.0
+    lrc_file = Path(lrc_path)
+    if not lrc_file.exists():
+        return 0.0
+
+    ts_pattern = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,2}))?\]")
+    earliest: float | None = None
+    try:
+        with open(lrc_file, "r", encoding="utf-8") as handle:
+            for line in handle:
+                match = ts_pattern.search(line)
+                if not match:
+                    continue
+                minutes = int(match.group(1))
+                seconds = int(match.group(2))
+                hundredths = int(match.group(3) or "0")
+                start_seconds = minutes * 60 + seconds + (hundredths / 100.0)
+                earliest = start_seconds if earliest is None else min(earliest, start_seconds)
+                if earliest is not None and earliest <= 1.0:
+                    break
+    except Exception as err:  # noqa: BLE001
+        log.warning("Could not parse LRC trim offset: %s", err)
+        return 0.0
+
+    if earliest is None:
+        return 0.0
+    return max(0.0, round(earliest - max(0.0, lead_in_seconds), 3))
+
+
+def _estimate_trim_offset_from_words(
+    whisper_result: dict[str, Any],
+    lead_in_seconds: float = TRIM_LEAD_IN_SECONDS,
+) -> float:
+    earliest: float | None = None
+    for seg in whisper_result.get("segments", []):
+        for word in seg.get("words", []):
+            candidate = float(word.get("start", 0.0) or 0.0)
+            if candidate <= 0:
+                continue
+            earliest = candidate if earliest is None else min(earliest, candidate)
+    if earliest is None:
+        return 0.0
+    return max(0.0, round(earliest - max(0.0, lead_in_seconds), 3))
 
 def _align_lyrics(audio_path: str, lyrics_txt: str, output_dir: str) -> str:
     """Returns path to .lrc file. autolrc primary, wispr-lrc fallback."""
@@ -1017,6 +1149,8 @@ def _job_response(job: dict[str, Any]) -> dict[str, Any]:
         "completed_at": job.get("completed_at"),
         "model": job.get("model", ""),
         "instrumental_url": job.get("instrumental_url"),
+        "audio_url": job.get("instrumental_url"),
+        "trim_offset": float(job.get("trim_offset") or 0.0),
         "lrc_url": job.get("lrc_url"),
         "has_lrc": bool(job.get("lrc_path")),
         "transcript": job.get("transcript", ""),

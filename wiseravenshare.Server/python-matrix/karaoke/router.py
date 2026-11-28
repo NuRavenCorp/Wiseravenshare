@@ -86,6 +86,8 @@ class KaraokeProcessRequest(BaseModel):
     channel: str = "default"
     track_name: str | None = None
     artist_name: str | None = None
+    instrumental_url: str | None = None
+    intro_lead_seconds: float = 2.5
 
 
 async def _process_song(request: KaraokeProcessRequest) -> dict:
@@ -120,10 +122,19 @@ async def _process_song(request: KaraokeProcessRequest) -> dict:
             }
         )
 
+    trim_offset = 0.0
+    if words:
+        first_start = float(words[0]["start"] or 0)
+        # AssemblyAI sync word timestamps are typically milliseconds.
+        first_start_seconds = first_start / 1000.0 if first_start > 1000 else first_start
+        trim_offset = max(0.0, round(first_start_seconds - max(0.0, request.intro_lead_seconds), 3))
+
     payload = {
         "type": "karaoke_ready",
-        "audio": request.audio_url,
+        "audio": request.instrumental_url or request.audio_url,
         "words": words,
+        "trim_offset": trim_offset,
+        "instrumental_url": request.instrumental_url or request.audio_url,
     }
     if request.track_name:
         payload["trackName"] = request.track_name

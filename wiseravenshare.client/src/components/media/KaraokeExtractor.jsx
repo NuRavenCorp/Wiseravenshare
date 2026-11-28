@@ -113,6 +113,24 @@ function normalizeTranscriptResult(result) {
   const karaokeLines = Array.isArray(result.karaoke_lines) && result.karaoke_lines.length > 0
     ? result.karaoke_lines
     : karaokeLinesFromWords;
+  const parsedTrimOffset = Number(
+    result.trim_offset
+    ?? result.trimOffset
+    ?? result.intro_trim_offset
+    ?? result.introTrimOffset
+    ?? 0
+  );
+  const trimOffsetSeconds = Number.isFinite(parsedTrimOffset) && parsedTrimOffset > 0
+    ? parsedTrimOffset
+    : 0;
+  const instrumentalUrl = String(
+    result.instrumental_url
+    ?? result.instrumentalUrl
+    ?? result.audio_url
+    ?? result.audioUrl
+    ?? result.audio
+    ?? ""
+  ).trim();
   return {
     text,
     lrc,
@@ -121,6 +139,8 @@ function normalizeTranscriptResult(result) {
     word_count: result.word_count ?? words.length,
     karaokeLines,
     vocals_isolated: result.vocals_isolated ?? false,
+    instrumental_url: instrumentalUrl,
+    trim_offset: trimOffsetSeconds,
     transcript_id: result.transcript_id,
     language_code: result.language_code,
   };
@@ -433,19 +453,56 @@ function extractTranscriptText(result) {
   return (result.lyrics || result.text || result.transcript || "").toString().trim();
 }
 
+function parseLrcTimestamp(value = "") {
+  const stamp = String(value || "").trim();
+  const match = stamp.match(/^(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);
+  if (!match) return 0;
+  const minutes = Number(match[1] || 0);
+  const seconds = Number(match[2] || 0);
+  const fractional = String(match[3] || "0").padEnd(3, "0").slice(0, 3);
+  if (!Number.isFinite(minutes) || !Number.isFinite(seconds)) return 0;
+  return Math.max(0, (minutes * 60) + seconds + (Number(fractional) / 1000));
+}
+
 function parseLrcLines(lrcText = "") {
-  const lines = String(lrcText || "").split(/\r?\n/);
+  const rows = String(lrcText || "").split(/\r?\n+/).map((row) => row.trim()).filter(Boolean);
   const parsed = [];
-  for (const raw of lines) {
-    const match = raw.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-    if (!match) continue;
-    const minutes = Number(match[1] || 0);
-    const seconds = Number(match[2] || 0);
-    const fractional = String(match[3] || "0").padEnd(3, "0").slice(0, 3);
-    const text = String(match[4] || "").trim();
-    if (!text) continue;
-    const timeSeconds = minutes * 60 + seconds + Number(fractional) / 1000;
-    parsed.push({ timeSeconds, text });
+  for (const row of rows) {
+    const lineStamp = row.match(/^\[(\d{1,2}:\d{2}(?:\.\d{1,3})?)\]\s*(.*)$/);
+    if (!lineStamp) continue;
+
+    const timeSeconds = parseLrcTimestamp(lineStamp[1]);
+    const body = String(lineStamp[2] || "").trim();
+    if (!body) continue;
+
+    const tokenMatches = [...body.matchAll(/<(\d{1,2}:\d{2}(?:\.\d{1,3})?)>([^<]+)/g)];
+    if (tokenMatches.length > 0) {
+      const tokens = tokenMatches
+        .map((match, tokenIndex) => {
+          const start = parseLrcTimestamp(match[1]);
+          const text = String(match[2] || "").trim();
+          if (!text) return null;
+          const next = tokenMatches[tokenIndex + 1];
+          const nextStart = next ? parseLrcTimestamp(next[1]) : start + 0.35;
+          return {
+            text,
+            start,
+            end: Math.max(start + 0.05, nextStart),
+          };
+        })
+        .filter(Boolean);
+
+      if (tokens.length > 0) {
+        parsed.push({
+          timeSeconds,
+          text: tokens.map((token) => token.text).join(" "),
+          tokens,
+        });
+        continue;
+      }
+    }
+
+    parsed.push({ timeSeconds, text: body, tokens: [] });
   }
   return parsed.sort((a, b) => a.timeSeconds - b.timeSeconds);
 }
@@ -493,6 +550,9 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
   const [catalogPlaybackLoading, setCatalogPlaybackLoading] = useState(false);
   const [catalogPlaybackError, setCatalogPlaybackError] = useState("");
   const [activeLyricIndex, setActiveLyricIndex] = useState(-1);
+  const [activeLyricWordIndex, setActiveLyricWordIndex] = useState(-1);
+  const [extractedInstrumentalUrl, setExtractedInstrumentalUrl] = useState("");
+  const [extractedTrimOffset, setExtractedTrimOffset] = useState(0);
   const [audioDurationSeconds, setAudioDurationSeconds] = useState(0);
   const [singMode, setSingMode] = useState(false);   // true = full-screen singing stage
   const audioRef = useRef(null);
@@ -621,6 +681,8 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
             created.vtt = normalized.vtt;
             setVtt(normalized.vtt);
           }
+          setExtractedInstrumentalUrl(normalized.instrumental_url || "");
+          setExtractedTrimOffset(Number(normalized.trim_offset || 0));
           if (normalized.lrc) setLrc(normalized.lrc);
           if (normalized.text) setLyrics(normalized.text);
           setLastUploadedSong({ ...created });
@@ -742,6 +804,8 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
       setKaraokeLines(normalized.karaokeLines);
       setWordCount(normalized.word_count);
       setVocalsIsolated(normalized.vocals_isolated);
+      setExtractedInstrumentalUrl(normalized.instrumental_url || "");
+      setExtractedTrimOffset(Number(normalized.trim_offset || 0));
     } catch (extractError) {
       setError(normalizeExtractionError(extractError));
     } finally {
@@ -754,13 +818,18 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
     const songTitle = selectedSource?.title || (localFile ? localFile.name.replace(/\.[^/.]+$/, "") : "Extracted Song");
     const songArtist = selectedSource?.artist || "Custom";
     let audioUrl = "";
+    if (extractedInstrumentalUrl) {
+      audioUrl = await getPlayableUrl(extractedInstrumentalUrl) || extractedInstrumentalUrl;
+    }
     if (localFile) {
-      audioUrl = URL.createObjectURL(localFile);
+      if (!audioUrl) audioUrl = URL.createObjectURL(localFile);
     } else if (selectedSource) {
-      const candidates = await resolveSelectedSourceCandidates(selectedSource);
-      for (const c of candidates) {
-        const p = await getPlayableUrl(c);
-        if (p) { audioUrl = p; break; }
+      if (!audioUrl) {
+        const candidates = await resolveSelectedSourceCandidates(selectedSource);
+        for (const c of candidates) {
+          const p = await getPlayableUrl(c);
+          if (p) { audioUrl = p; break; }
+        }
       }
     }
     const trackObj = {
@@ -772,6 +841,7 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
       plainLyrics: lyrics,
       karaokeLines,
       vtt,
+      playbackStartOffset: Number(extractedTrimOffset || 0),
     };
     setCatalogTrack(trackObj);
     setCatalogPlaybackUrl(audioUrl);
@@ -841,6 +911,8 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
       setKaraokeLines(normalized.karaokeLines);
       setWordCount(normalized.word_count);
       setVocalsIsolated(normalized.vocals_isolated);
+      setExtractedInstrumentalUrl(normalized.instrumental_url || "");
+      setExtractedTrimOffset(Number(normalized.trim_offset || 0));
     } catch (extractError) {
       setError(normalizeExtractionError(extractError));
     } finally {
@@ -863,11 +935,35 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
 
     const duration = Number(audioDurationSeconds || catalogTrack?.durationSeconds || 0);
     if (!Number.isFinite(duration) || duration <= 0) {
-      return lines.map((text, index) => ({ timeSeconds: index * 3, text }));
+      return lines.map((text, index) => {
+        const words = text.split(/\s+/).filter(Boolean);
+        return {
+          timeSeconds: index * 3,
+          text,
+          tokens: words.map((word, wordIndex) => ({
+            text: word,
+            start: (index * 3) + (wordIndex * (3 / Math.max(words.length, 1))),
+            end: (index * 3) + ((wordIndex + 1) * (3 / Math.max(words.length, 1))),
+          })),
+        };
+      });
     }
 
     const step = duration / Math.max(lines.length, 1);
-    return lines.map((text, index) => ({ timeSeconds: index * step, text }));
+    return lines.map((text, index) => {
+      const lineStart = index * step;
+      const lineEnd = (index + 1) * step;
+      const words = text.split(/\s+/).filter(Boolean);
+      return {
+        timeSeconds: lineStart,
+        text,
+        tokens: words.map((word, wordIndex) => {
+          const start = lineStart + (wordIndex * ((lineEnd - lineStart) / Math.max(words.length, 1)));
+          const end = lineStart + ((wordIndex + 1) * ((lineEnd - lineStart) / Math.max(words.length, 1)));
+          return { text: word, start, end };
+        }),
+      };
+    });
   }, [lrc, lyrics, audioDurationSeconds, catalogTrack?.durationSeconds]);
 
   const handleSelectCatalogTrack = async (track) => {
@@ -877,6 +973,9 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
     setCatalogPlaybackError("");
     setCatalogPlaybackUrl("");
     setActiveLyricIndex(-1);
+    setActiveLyricWordIndex(-1);
+    setExtractedInstrumentalUrl("");
+    setExtractedTrimOffset(0);
     setAudioDurationSeconds(0);
     setSingMode(false);
 
@@ -961,6 +1060,7 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
       <KaraokeSingView
         track={catalogTrack}
         playbackUrl={catalogPlaybackUrl}
+        playbackStartOffset={Number(catalogTrack?.playbackStartOffset || 0)}
         timedLyrics={timedLyrics}
         karaokeLines={karaokeLines}
         vtt={vtt}
@@ -971,6 +1071,7 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
           setSingMode(false);
           setCatalogPlaybackUrl("");
           setActiveLyricIndex(-1);
+          setActiveLyricWordIndex(-1);
         }}
       />
     );
@@ -1409,6 +1510,24 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
                     else break;
                   }
                   setActiveLyricIndex(nextIndex);
+                  if (nextIndex < 0) {
+                    setActiveLyricWordIndex(-1);
+                    return;
+                  }
+                  const tokens = Array.isArray(timedLyrics[nextIndex]?.tokens) ? timedLyrics[nextIndex].tokens : [];
+                  if (tokens.length === 0) {
+                    setActiveLyricWordIndex(-1);
+                    return;
+                  }
+                  let nextWordIndex = -1;
+                  for (let i = 0; i < tokens.length; i += 1) {
+                    if (currentTime >= tokens[i].start) nextWordIndex = i;
+                    if (currentTime >= tokens[i].start && currentTime <= tokens[i].end) {
+                      nextWordIndex = i;
+                      break;
+                    }
+                  }
+                  setActiveLyricWordIndex(nextWordIndex);
                 }}
               />
             ) : (
@@ -1427,7 +1546,16 @@ export default function KaraokeExtractor({ currentUser, userLoading = false, onA
                         key={`${line.timeSeconds}-${index}`}
                         className={index === activeLyricIndex ? "text-sm text-primary font-medium" : "text-sm text-foreground/80"}
                       >
-                        {line.text}
+                        {index === activeLyricIndex && Array.isArray(line.tokens) && line.tokens.length > 0
+                          ? line.tokens.map((token, tokenIndex) => (
+                            <span
+                              key={`${index}-${tokenIndex}-${token.text}`}
+                              className={tokenIndex <= activeLyricWordIndex ? "text-primary" : "text-foreground/75"}
+                            >
+                              {token.text}{" "}
+                            </span>
+                          ))
+                          : line.text}
                       </p>
                     ))}
                   </div>

@@ -1,14 +1,19 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.SignalR;
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Globalization;
 using Wiseravenshare.Server.Entities.Karaoke;
 using Wiseravenshare.Server.Infrastructure.Data;
 using Wiseravenshare.Server.Services;
 using Wiseravenshare.Server.Shared;
+using Wiseravenshare.Server.DTOs.Post;
+using Wiseravenshare.Server.Hubs;
 
 namespace Wiseravenshare.Server.Controllers;
 
@@ -30,6 +35,8 @@ public sealed class KaraokeController : ControllerBase
     private readonly ILogger<KaraokeController> _logger;
     private readonly AppDbContext _db;
     private readonly IBlobStorageService _blob;
+    private readonly IPostService _postService;
+    private readonly IHubContext<SocialHub> _socialHub;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly SemaphoreSlim ExternalCatalogLock = new(1, 1);
     private static DateTime ExternalCatalogCachedAtUtc = DateTime.MinValue;
@@ -40,13 +47,17 @@ public sealed class KaraokeController : ControllerBase
         IConfiguration configuration,
         ILogger<KaraokeController> logger,
         AppDbContext db,
-        IBlobStorageService blob)
+        IBlobStorageService blob,
+        IPostService postService,
+        IHubContext<SocialHub> socialHub)
     {
         _httpClientFactory = httpClientFactory;
         _configuration = configuration;
         _logger = logger;
         _db = db;
         _blob = blob;
+        _postService = postService;
+        _socialHub = socialHub;
     }
 
     [HttpGet("health")]
@@ -171,6 +182,208 @@ public sealed class KaraokeController : ControllerBase
             _logger.LogWarning(ex, "Karaoke job instrumental proxy failed for job {JobId}.", jobId);
             return StatusCode(503, new { message = "Karaoke instrumental service is unavailable." });
         }
+    }
+
+    [HttpPost("{jobId}/performances")]
+    [RequestSizeLimit(104_857_600)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 104_857_600)]
+    public async Task<IActionResult> UploadPerformance(
+        [FromRoute] string jobId,
+        IFormFile? recording,
+        [FromForm] int latencyOffsetMs = 0,
+        [FromForm] int pitchSemitones = 0,
+        [FromForm] double durationSeconds = 0,
+        [FromForm] string? songTitle = null,
+        [FromForm] string? artistName = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(jobId))
+            return BadRequest(new { message = "jobId is required." });
+        if (recording is null || recording.Length == 0)
+            return BadRequest(new { message = "No recording file provided." });
+        if (!_blob.IsConfigured)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Blob storage is not configured." });
+
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty) return Unauthorized();
+
+        var performanceId = Guid.NewGuid();
+        var tempDir = Path.Combine(Path.GetTempPath(), "karaoke-perf", performanceId.ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        var rawExt = recording.ContentType?.Contains("mp4", StringComparison.OrdinalIgnoreCase) == true ? ".mp4" : ".webm";
+        var rawPath = Path.Combine(tempDir, $"raw{rawExt}");
+        var normalizedMp3Path = Path.Combine(tempDir, "performance.mp3");
+
+        try
+        {
+            await using (var fs = System.IO.File.Create(rawPath))
+            await using (var input = recording.OpenReadStream())
+            {
+                await input.CopyToAsync(fs, cancellationToken);
+            }
+
+            var ffmpegArgs = $"-y -i \"{rawPath}\" -af \"loudnorm=I=-14:TP=-1.5:LRA=11\" -c:a libmp3lame -b:a 192k -ar 44100 \"{normalizedMp3Path}\"";
+            var ffmpeg = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "ffmpeg",
+                    Arguments = ffmpegArgs,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }
+            };
+
+            try
+            {
+                ffmpeg.Start();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "ffmpeg executable is not available for karaoke performance upload.");
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Audio transcoding is unavailable on this server." });
+            }
+
+            var ffmpegErr = await ffmpeg.StandardError.ReadToEndAsync(cancellationToken);
+            await ffmpeg.WaitForExitAsync(cancellationToken);
+            if (ffmpeg.ExitCode != 0 || !System.IO.File.Exists(normalizedMp3Path))
+            {
+                _logger.LogWarning("Karaoke performance ffmpeg transcode failed. Exit={ExitCode}, Err={Err}", ffmpeg.ExitCode, ffmpegErr);
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Audio transcoding failed." });
+            }
+
+            var objectKey = $"karaoke/performances/{jobId.Trim()}/{performanceId:N}.mp3";
+            await using var mp3Stream = System.IO.File.OpenRead(normalizedMp3Path);
+            var stored = await _blob.UploadAsync(objectKey, mp3Stream, "audio/mpeg", cancellationToken);
+
+            var linkedTrack = await ResolveOrCreateTrackForJobAsync(jobId, userId, songTitle, artistName, cancellationToken);
+            var perf = new Performance
+            {
+                Id = performanceId,
+                UserId = userId,
+                SongId = linkedTrack.Id,
+                Status = PerformanceStatus.Completed,
+                StartedAt = DateTimeOffset.UtcNow,
+                CompletedAt = DateTimeOffset.UtcNow,
+                RecordingBlobName = stored.ObjectKey
+            };
+            _db.Performances.Add(perf);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            var profile = await _db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.Username, u.DisplayName, u.AvatarUrl })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var card = BuildShareCard(
+                performanceId,
+                jobId,
+                linkedTrack,
+                stored.PublicUrl,
+                pitchSemitones,
+                durationSeconds,
+                profile?.Username ?? profile?.DisplayName ?? "singer",
+                profile?.AvatarUrl);
+
+            return Ok(new
+            {
+                performanceId,
+                jobId,
+                audioUrl = stored.PublicUrl,
+                latencyOffsetMs,
+                shareCard = card
+            });
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    [HttpPost("performances/share")]
+    public async Task<IActionResult> SharePerformanceToFeed(
+        [FromBody] ShareKaraokePerformanceRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || request.PerformanceId == Guid.Empty)
+            return BadRequest(new { message = "performanceId is required." });
+
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty) return Unauthorized();
+
+        var perf = await _db.Performances
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == request.PerformanceId && x.UserId == userId, cancellationToken);
+        if (perf is null) return NotFound(new { message = "Karaoke performance not found." });
+
+        var track = await _db.KaraokeTracks
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == perf.SongId, cancellationToken);
+        if (track is null) return NotFound(new { message = "Linked karaoke track not found." });
+
+        var audioUrl = string.IsNullOrWhiteSpace(request.PerformanceAudioUrl)
+            ? _blob.ResolvePublicUrl(perf.RecordingBlobName ?? string.Empty)
+            : request.PerformanceAudioUrl;
+        if (string.IsNullOrWhiteSpace(audioUrl))
+            return UnprocessableEntity(new { message = "Performance audio URL is unavailable." });
+
+        var profile = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Username, u.DisplayName, u.AvatarUrl })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var performer = profile?.Username ?? profile?.DisplayName ?? "singer";
+        var card = BuildShareCard(
+            perf.Id,
+            request.JobId ?? track.SourceId ?? track.Id.ToString("N"),
+            track,
+            audioUrl,
+            request.PitchSemitones,
+            request.DurationSeconds,
+            performer,
+            profile?.AvatarUrl);
+
+        var metadataPayload = new
+        {
+            cardType = "karaoke_cover",
+            karaokeCard = card
+        };
+
+        var createdPost = await _postService.CreatePostAsync(userId, new CreatePostDto
+        {
+            Content = string.IsNullOrWhiteSpace(request.Caption)
+                ? $"Karaoke cover: {track.Title}"
+                : request.Caption.Trim(),
+            Type = "Audio",
+            MediaUrl = audioUrl,
+            MediaMetadata = JsonDocument.Parse(JsonSerializer.Serialize(metadataPayload))
+        });
+
+        await _socialHub.Clients.All.SendAsync("NewFeedPost", new
+        {
+            postId = createdPost.Id,
+            postType = "karaoke_cover",
+            caption = createdPost.Content,
+            createdAt = createdPost.CreatedAt,
+            karaokeCard = card
+        }, cancellationToken);
+
+        return Ok(new
+        {
+            postId = createdPost.Id,
+            postType = "karaoke_cover",
+            caption = createdPost.Content,
+            karaokeCard = card
+        });
     }
 
     [HttpGet("catalogue")]
@@ -819,6 +1032,84 @@ public sealed class KaraokeController : ControllerBase
         return trimmed;
     }
 
+    private async Task<KaraokeTrack> ResolveOrCreateTrackForJobAsync(
+        string jobId,
+        Guid userId,
+        string? songTitle,
+        string? artistName,
+        CancellationToken cancellationToken)
+    {
+        var trimmedJob = jobId.Trim();
+        var track = await _db.KaraokeTracks
+            .FirstOrDefaultAsync(t => t.SourceId == trimmedJob, cancellationToken);
+
+        if (track is null && Guid.TryParse(trimmedJob, out var guidTrackId))
+        {
+            track = await _db.KaraokeTracks.FirstOrDefaultAsync(t => t.Id == guidTrackId, cancellationToken);
+        }
+
+        if (track is not null) return track;
+
+        track = new KaraokeTrack
+        {
+            Id = Guid.NewGuid(),
+            Title = string.IsNullOrWhiteSpace(songTitle) ? $"Karaoke Job {trimmedJob}" : songTitle.Trim(),
+            Artist = artistName?.Trim() ?? string.Empty,
+            SourceType = KaraokeTrackSource.UserUploaded,
+            SourceId = trimmedJob,
+            License = "User Upload",
+            Status = KaraokeTrackStatus.Ready,
+            IsPublic = false,
+            HasInstrumental = true,
+            UploadedByUserId = userId
+        };
+        _db.KaraokeTracks.Add(track);
+        await _db.SaveChangesAsync(cancellationToken);
+        return track;
+    }
+
+    private KaraokeShareCardDto BuildShareCard(
+        Guid performanceId,
+        string jobId,
+        KaraokeTrack track,
+        string performanceAudioUrl,
+        int pitchSemitones,
+        double durationSeconds,
+        string performerUsername,
+        string? performerAvatarUrl)
+    {
+        var snippet = ExtractLyricSnippet(track.LrcContent ?? track.PlainLyrics, 2);
+        return new KaraokeShareCardDto(
+            performanceId,
+            jobId,
+            performerUsername,
+            performerAvatarUrl ?? "/images/default-avatar.png",
+            track.Title,
+            track.Artist,
+            performanceAudioUrl,
+            pitchSemitones,
+            durationSeconds,
+            $"/karaoke/performances/{performanceId:D}",
+            snippet,
+            DateTimeOffset.UtcNow
+        );
+    }
+
+    private static List<string> ExtractLyricSnippet(string? lrcOrPlain, int maxLines)
+    {
+        if (string.IsNullOrWhiteSpace(lrcOrPlain) || maxLines <= 0)
+            return [];
+
+        var lines = lrcOrPlain
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => System.Text.RegularExpressions.Regex.Replace(line, @"\[[^\]]+\]|<[^>]+>", string.Empty).Trim())
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .Take(maxLines)
+            .ToList();
+
+        return lines;
+    }
+
     private string ResolveUserId()
     {
         var userId = User.GetUserId();
@@ -886,3 +1177,28 @@ public sealed class KaraokePurchaseRequest
     public string SongId { get; set; } = string.Empty;
 }
 
+public sealed class ShareKaraokePerformanceRequest
+{
+    public Guid PerformanceId { get; set; }
+    public string? JobId { get; set; }
+    public string? Caption { get; set; }
+    public string? Visibility { get; set; } = "public";
+    public int PitchSemitones { get; set; }
+    public double DurationSeconds { get; set; }
+    public string? PerformanceAudioUrl { get; set; }
+}
+
+public sealed record KaraokeShareCardDto(
+    Guid PerformanceId,
+    string JobId,
+    string PerformerUsername,
+    string PerformerAvatarUrl,
+    string SongTitle,
+    string? ArtistName,
+    string PerformanceAudioUrl,
+    int PitchSemitones,
+    double DurationSeconds,
+    string DeepLinkUrl,
+    List<string> PreviewLyricSnippet,
+    DateTimeOffset CreatedAt
+);

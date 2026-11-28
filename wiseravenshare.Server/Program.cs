@@ -27,6 +27,9 @@ using System.IO.Compression;
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.AspNetCore.SignalR;
+using StackExchange.Redis;
+using Wiseravenshare.Server.Filters;
 
 // Load .env file into environment variables before builder initialization
 foreach (var envPath in new[] { ".env", "../.env", Path.Combine(AppContext.BaseDirectory, ".env") })
@@ -2302,6 +2305,7 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.DictionaryKeyPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
     });
 builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddPlatformMiddlewareServices();
 builder.Services.AddMemoryCache();
 builder.Services.AddDistributedMemoryCache();
 
@@ -2325,6 +2329,8 @@ if (useRedisCache && !string.IsNullOrWhiteSpace(cacheConnection))
         options.Configuration = cacheConnection;
         options.InstanceName = builder.Configuration["Cache:InstanceName"] ?? "wiseravenshare:";
     });
+    builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(cacheConnection));
+    builder.Services.AddSingleton<ITokenMeteringService, TokenMeteringService>();
 }
 
 builder.Services.AddResponseCompression(options =>
@@ -2367,6 +2373,7 @@ builder.Services.AddOutputCache(options =>
 });
 
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<IHubFilter, AiHubFilter>();
 
 // Assistant AI Service Configuration
 builder.Services.Configure<WiseRavenShare.Server.Application.Services.Assistant.AssistantOptions>(
@@ -3507,6 +3514,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders();
+app.UseExceptionHandler();
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseWebSockets();
 // TLS is terminated by the DO App Platform proxy — skip HTTPS redirect inside the container.
 if (!string.Equals(app.Configuration["ASPNETCORE_ENVIRONMENT"], "Production", StringComparison.OrdinalIgnoreCase) &&
@@ -3520,7 +3529,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-// Security headers for all responses
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
 app.Use(async (context, next) =>
 {
     var startTimestamp = Stopwatch.GetTimestamp();
@@ -3532,30 +3542,6 @@ app.Use(async (context, next) =>
         context.Response.Headers["X-Response-Time-Ms"] = elapsedMs.ToString("0.###", CultureInfo.InvariantCulture);
         return Task.CompletedTask;
     });
-
-    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    context.Response.Headers["X-Frame-Options"] = "DENY";
-    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    context.Response.Headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()";
-    context.Response.Headers["Content-Security-Policy"] =
-        "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com; " +
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-        "img-src 'self' data: blob: https:; " +
-        "media-src 'self' blob: data: https:; " +
-        "font-src 'self' data: https: https://fonts.gstatic.com; " +
-        "connect-src 'self' blob: https: wss:; " +
-        "worker-src 'self' blob:; " +
-        "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; " +
-        "frame-ancestors 'none'; " +
-        "base-uri 'self'; " +
-        "form-action 'self'; " +
-        "upgrade-insecure-requests";
-    context.Response.Headers["X-XSS-Protection"] = "0"; // CSP is the modern replacement
-    if (!app.Environment.IsDevelopment())
-    {
-        context.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
-    }
 
     await next();
 
@@ -3584,7 +3570,22 @@ app.Use(async (context, next) =>
 app.UseCors("ClientPolicy");
 app.UseRequestTimeouts();
 app.UseAuthentication();
+app.UseMiddleware<UserContextMiddleware>();
+if (useRedisCache && !string.IsNullOrWhiteSpace(cacheConnection))
+{
+    app.UseWhen(
+        context => context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase),
+        apiBranch => { apiBranch.UseMiddleware<RedisRateLimiterMiddleware>(); });
+}
 app.UseAuthorization();
+app.UseMiddleware<IdempotencyMiddleware>();
+app.UseWhen(
+    context => MiddlewareExtensions.IsAiRequestPath(context.Request.Path),
+    aiBranch =>
+    {
+        aiBranch.UseMiddleware<TokenQuotaMiddleware>();
+        aiBranch.UseMiddleware<PromptSanitizationMiddleware>();
+    });
 app.UseMiddleware<UploadMalwareScanMiddleware>();
 app.UseResponseCompression();
 app.UseOutputCache();
