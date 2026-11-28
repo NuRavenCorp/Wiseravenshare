@@ -2100,6 +2100,61 @@ ALTER TABLE IF EXISTS app_data.performances
     await command.ExecuteNonQueryAsync(cancellationToken);
 }
 
+static async Task EnsurePodcastWriterAiTablesAsync(string connectionString, CancellationToken cancellationToken = default)
+{
+    if (string.IsNullOrWhiteSpace(connectionString)) return;
+
+    const string sql = @"
+CREATE SCHEMA IF NOT EXISTS app_data;
+
+CREATE TABLE IF NOT EXISTS app_data.podcast_members (
+    id UUID PRIMARY KEY,
+    podcast_id VARCHAR(128) NOT NULL,
+    identifier VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL DEFAULT '',
+    role VARCHAR(64) NOT NULL DEFAULT 'guest',
+    responsibility VARCHAR(255) NULL,
+    device VARCHAR(255) NULL,
+    added_by_user_id UUID NOT NULL,
+    created_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_podcast_members_podcast_identifier
+    ON app_data.podcast_members (podcast_id, identifier);
+CREATE INDEX IF NOT EXISTS idx_podcast_members_role
+    ON app_data.podcast_members (role);
+
+CREATE TABLE IF NOT EXISTS app_data.podcast_writer_ai_sessions (
+    id UUID PRIMARY KEY,
+    podcast_id VARCHAR(128) NOT NULL,
+    writer_identifier VARCHAR(255) NOT NULL,
+    status VARCHAR(64) NOT NULL DEFAULT 'awaiting_answers',
+    questions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    answers_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    draft_script TEXT NOT NULL DEFAULT '',
+    approved_script TEXT NOT NULL DEFAULT '',
+    send_to_host_immediately BOOLEAN NOT NULL DEFAULT FALSE,
+    dispatch_interval_minutes INTEGER NULL,
+    next_dispatch_at_utc TIMESTAMPTZ NULL,
+    last_dispatched_at_utc TIMESTAMPTZ NULL,
+    created_by_user_id UUID NOT NULL,
+    created_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_podcast_writer_ai_sessions_podcast_writer
+    ON app_data.podcast_writer_ai_sessions (podcast_id, writer_identifier);
+CREATE INDEX IF NOT EXISTS idx_podcast_writer_ai_sessions_dispatch
+    ON app_data.podcast_writer_ai_sessions (status, next_dispatch_at_utc);
+";
+
+    await using var connection = new NpgsqlConnection(connectionString);
+    await connection.OpenAsync(cancellationToken);
+    await using var command = new NpgsqlCommand(sql, connection);
+    await command.ExecuteNonQueryAsync(cancellationToken);
+}
+
 static async Task EnsureZernioWebhookTablesAsync(string connectionString, CancellationToken cancellationToken = default)
 {
     if (string.IsNullOrWhiteSpace(connectionString)) return;
@@ -3377,6 +3432,15 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogWarning(ex, "Karaoke scoring tables bootstrap failed during startup.");
+    }
+
+    try
+    {
+        await EnsurePodcastWriterAiTablesAsync(defaultConnectionString);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Podcast writer AI tables bootstrap failed during startup.");
     }
 
     try

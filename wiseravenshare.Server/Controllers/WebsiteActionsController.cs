@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using Wiseravenshare.Server.Entities.Karaoke;
 using Wiseravenshare.Server.Hubs;
 using Wiseravenshare.Server.Infrastructure.Data;
@@ -179,6 +180,380 @@ public sealed class WebsiteActionsController : ControllerBase
         });
 
         return Ok(new { applied = true, semitones = request.Semitones });
+    }
+
+    [HttpPost("karaoke/transcribe_and_play_instrumental")]
+    [HttpPost("karaoke/transcribe-instrumental")]
+    public async Task<IActionResult> TranscribeAndPlayInstrumental(
+        [FromBody] KaraokeTranscribeAndPlayRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        var sessionId = string.IsNullOrWhiteSpace(request.SessionId) ? "default" : request.SessionId.Trim();
+        var resolvedAudioUrl = (request.AudioUrl ?? string.Empty).Trim();
+        var resolvedInstrumentalUrl = (request.InstrumentalUrl ?? string.Empty).Trim();
+        var resolvedTrackTitle = (request.TrackTitle ?? string.Empty).Trim();
+        var resolvedArtistName = (request.ArtistName ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(resolvedAudioUrl) && request.TrackId != Guid.Empty)
+        {
+            var publicTrack = await _db.KaraokeTracks
+                .AsNoTracking()
+                .Where(x => x.Id == request.TrackId && !x.IsDeleted && x.IsPublic)
+                .Select(x => new { x.Title, x.Artist, x.InstrumentalUrl })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (publicTrack is not null)
+            {
+                resolvedAudioUrl = publicTrack.InstrumentalUrl ?? string.Empty;
+                resolvedInstrumentalUrl = publicTrack.InstrumentalUrl ?? resolvedAudioUrl;
+                resolvedTrackTitle = string.IsNullOrWhiteSpace(resolvedTrackTitle) ? publicTrack.Title : resolvedTrackTitle;
+                resolvedArtistName = string.IsNullOrWhiteSpace(resolvedArtistName) ? publicTrack.Artist ?? string.Empty : resolvedArtistName;
+            }
+            else
+            {
+                var ownedSong = await _db.KaraokeSongFiles
+                    .AsNoTracking()
+                    .Where(x => x.Id == request.TrackId && !x.IsDeleted && (x.UploadedByUserId == userId || x.IsPublic))
+                    .Select(x => new { x.Title, x.Artist })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (ownedSong is not null)
+                {
+                    resolvedAudioUrl = $"/api/karaoke/songs/{request.TrackId}/stream";
+                    resolvedInstrumentalUrl = resolvedAudioUrl;
+                    resolvedTrackTitle = string.IsNullOrWhiteSpace(resolvedTrackTitle) ? ownedSong.Title : resolvedTrackTitle;
+                    resolvedArtistName = string.IsNullOrWhiteSpace(resolvedArtistName) ? ownedSong.Artist ?? string.Empty : resolvedArtistName;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedAudioUrl))
+        {
+            return BadRequest(new { message = "audio_url or track_id is required." });
+        }
+
+        var trackIdPayload = request.TrackId == Guid.Empty ? (Guid?)null : request.TrackId;
+
+        var transcriptionPayload = new
+        {
+            session_id = sessionId,
+            track_id = trackIdPayload,
+            track_title = resolvedTrackTitle,
+            artist_name = resolvedArtistName,
+            audio_url = resolvedAudioUrl
+        };
+
+        var playbackPayload = new
+        {
+            session_id = sessionId,
+            track_id = trackIdPayload,
+            track_title = resolvedTrackTitle,
+            artist_name = resolvedArtistName,
+            instrumental_url = string.IsNullOrWhiteSpace(resolvedInstrumentalUrl) ? resolvedAudioUrl : resolvedInstrumentalUrl,
+            beginAfter = "transcription_ready"
+        };
+
+        await PublishUserActionAsync(userId, "karaoke.transcribe_lyrics", transcriptionPayload);
+        await PublishUserActionAsync(userId, "karaoke.play_instrumental", playbackPayload);
+
+        return Ok(new
+        {
+            queued = true,
+            session_id = sessionId,
+            emitted = new object[]
+            {
+                new { action = "karaoke.transcribe_lyrics", payload = transcriptionPayload },
+                new { action = "karaoke.play_instrumental", payload = playbackPayload }
+            }
+        });
+    }
+
+    [HttpGet("podcast/member_roles")]
+    public IActionResult GetPodcastMemberRoles()
+    {
+        var roles = new[]
+        {
+            new { value = "creator", label = "Creator" },
+            new { value = "host", label = "Host" },
+            new { value = "co_host", label = "Co-Host" },
+            new { value = "producer", label = "Producer" },
+            new { value = "director", label = "Director" },
+            new { value = "script_writer", label = "Script Writer" },
+            new { value = "writer_with_ai_help", label = "Writer with AI Help" },
+            new { value = "camera", label = "Camera Operator" },
+            new { value = "audio", label = "Audio Engineer" },
+            new { value = "editor", label = "Editor" },
+            new { value = "researcher", label = "Researcher" },
+            new { value = "guest", label = "Guest" }
+        };
+
+        return Ok(new { roles });
+    }
+
+    [HttpPost("podcast/add_member")]
+    public async Task<IActionResult> AddPodcastMember([FromBody] PodcastAddMemberRequest request, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        var podcastId = (request.PodcastId ?? string.Empty).Trim();
+        var identifier = (request.Identifier ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(podcastId) || string.IsNullOrWhiteSpace(identifier))
+        {
+            return BadRequest(new { message = "podcast_id and identifier are required." });
+        }
+
+        var role = string.IsNullOrWhiteSpace(request.Role) ? "guest" : request.Role.Trim().ToLowerInvariant();
+        var now = DateTime.UtcNow;
+
+        var existing = await _db.PodcastMembers
+            .FirstOrDefaultAsync(x => x.PodcastId == podcastId && x.Identifier == identifier, cancellationToken);
+
+        if (existing is null)
+        {
+            existing = new Wiseravenshare.Server.Entities.PodcastMember
+            {
+                PodcastId = podcastId,
+                Identifier = identifier,
+                AddedByUserId = userId,
+                CreatedAtUtc = now
+            };
+            _db.PodcastMembers.Add(existing);
+        }
+
+        existing.DisplayName = string.IsNullOrWhiteSpace(request.DisplayName) ? identifier : request.DisplayName.Trim();
+        existing.Role = role;
+        existing.Responsibility = string.IsNullOrWhiteSpace(request.Responsibility) ? null : request.Responsibility.Trim();
+        existing.Device = string.IsNullOrWhiteSpace(request.Device) ? null : request.Device.Trim();
+        existing.UpdatedAtUtc = now;
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            member_id = existing.Id,
+            podcast_id = existing.PodcastId,
+            identifier = existing.Identifier,
+            role = existing.Role,
+            responsibility = existing.Responsibility,
+            device = existing.Device
+        });
+    }
+
+    [HttpPost("podcast/writer_ai/start")]
+    public async Task<IActionResult> StartWriterAiSession([FromBody] PodcastWriterAiStartRequest request, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        var podcastId = (request.PodcastId ?? string.Empty).Trim();
+        var writerIdentifier = (request.WriterIdentifier ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(podcastId) || string.IsNullOrWhiteSpace(writerIdentifier))
+        {
+            return BadRequest(new { message = "podcast_id and writer_identifier are required." });
+        }
+
+        var questions = BuildWriterAiQuestions(request.ContextHint);
+        var now = DateTime.UtcNow;
+        var session = new Wiseravenshare.Server.Entities.PodcastWriterAiSession
+        {
+            PodcastId = podcastId,
+            WriterIdentifier = writerIdentifier,
+            Status = "awaiting_answers",
+            QuestionsJson = JsonSerializer.Serialize(questions),
+            AnswersJson = "[]",
+            CreatedByUserId = userId,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+
+        _db.PodcastWriterAiSessions.Add(session);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            session_id = session.Id,
+            podcast_id = podcastId,
+            writer_identifier = writerIdentifier,
+            status = session.Status,
+            questions
+        });
+    }
+
+    [HttpPost("podcast/writer_ai/submit_answers")]
+    public async Task<IActionResult> SubmitWriterAiAnswers([FromBody] PodcastWriterAiSubmitAnswersRequest request, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        if (request.SessionId == Guid.Empty)
+        {
+            return BadRequest(new { message = "session_id is required." });
+        }
+
+        var session = await _db.PodcastWriterAiSessions.FirstOrDefaultAsync(x => x.Id == request.SessionId, cancellationToken);
+        if (session is null)
+        {
+            return NotFound(new { message = "writer_ai session was not found." });
+        }
+
+        var answers = (request.Answers ?? [])
+            .Select(x => (x ?? string.Empty).Trim())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .ToList();
+
+        if (answers.Count == 0)
+        {
+            return BadRequest(new { message = "answers are required." });
+        }
+
+        session.AnswersJson = JsonSerializer.Serialize(answers);
+        session.UpdatedAtUtc = DateTime.UtcNow;
+
+        var canDraft = answers.Count >= 3;
+        if (canDraft)
+        {
+            var draft = BuildDraftScriptFromAnswers(answers);
+            session.DraftScript = draft;
+            session.Status = "draft_ready";
+        }
+        else
+        {
+            session.Status = "awaiting_answers";
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            session_id = session.Id,
+            status = session.Status,
+            answer_count = answers.Count,
+            draft_script = canDraft ? session.DraftScript : null
+        });
+    }
+
+    [HttpPost("podcast/writer_ai/approve_script")]
+    public async Task<IActionResult> ApproveWriterAiScript([FromBody] PodcastWriterAiApproveScriptRequest request, CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        if (request.SessionId == Guid.Empty)
+        {
+            return BadRequest(new { message = "session_id is required." });
+        }
+
+        var session = await _db.PodcastWriterAiSessions.FirstOrDefaultAsync(x => x.Id == request.SessionId, cancellationToken);
+        if (session is null)
+        {
+            return NotFound(new { message = "writer_ai session was not found." });
+        }
+
+        var approvedScript = string.IsNullOrWhiteSpace(request.ApprovedScript)
+            ? session.DraftScript
+            : request.ApprovedScript.Trim();
+        if (string.IsNullOrWhiteSpace(approvedScript))
+        {
+            return BadRequest(new { message = "No script is available to approve." });
+        }
+
+        var now = DateTime.UtcNow;
+        session.ApprovedScript = approvedScript;
+        session.Status = "approved";
+        session.SendToHostImmediately = request.SendToHostImmediately;
+        session.DispatchIntervalMinutes = request.DispatchIntervalMinutes is > 0 ? request.DispatchIntervalMinutes : null;
+        session.NextDispatchAtUtc = session.DispatchIntervalMinutes.HasValue
+            ? now.AddMinutes(session.DispatchIntervalMinutes.Value)
+            : null;
+        session.UpdatedAtUtc = now;
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (request.SendToHostImmediately)
+        {
+            await PublishUserActionAsync(userId, "podcast.writer_ai.host_script_ready", new
+            {
+                session_id = session.Id,
+                podcast_id = session.PodcastId,
+                writer_identifier = session.WriterIdentifier,
+                script = session.ApprovedScript
+            });
+            session.LastDispatchedAtUtc = now;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Ok(new
+        {
+            session_id = session.Id,
+            status = session.Status,
+            dispatched_now = request.SendToHostImmediately,
+            next_dispatch_at_utc = session.NextDispatchAtUtc
+        });
+    }
+
+    [HttpPost("podcast/writer_ai/dispatch_due")]
+    public async Task<IActionResult> DispatchDueWriterAiScripts(CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        var now = DateTime.UtcNow;
+        var dueSessions = await _db.PodcastWriterAiSessions
+            .Where(x =>
+                x.Status == "approved"
+                && x.NextDispatchAtUtc != null
+                && x.NextDispatchAtUtc <= now
+                && !string.IsNullOrWhiteSpace(x.ApprovedScript))
+            .OrderBy(x => x.NextDispatchAtUtc)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
+        foreach (var session in dueSessions)
+        {
+            await PublishUserActionAsync(userId, "podcast.writer_ai.host_script_ready", new
+            {
+                session_id = session.Id,
+                podcast_id = session.PodcastId,
+                writer_identifier = session.WriterIdentifier,
+                script = session.ApprovedScript,
+                dispatch_type = "scheduled"
+            });
+
+            session.LastDispatchedAtUtc = now;
+            session.NextDispatchAtUtc = session.DispatchIntervalMinutes.HasValue
+                ? now.AddMinutes(session.DispatchIntervalMinutes.Value)
+                : null;
+            session.UpdatedAtUtc = now;
+        }
+
+        if (dueSessions.Count > 0)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Ok(new { dispatched = dueSessions.Count });
     }
 
     [HttpPost("podcast/start_recording")]
@@ -512,6 +887,47 @@ public sealed class WebsiteActionsController : ControllerBase
         public string? SessionId { get; set; }
     }
 
+    public sealed class KaraokeTranscribeAndPlayRequest
+    {
+        public Guid TrackId { get; set; }
+        public string? SessionId { get; set; }
+        public string? AudioUrl { get; set; }
+        public string? InstrumentalUrl { get; set; }
+        public string? TrackTitle { get; set; }
+        public string? ArtistName { get; set; }
+    }
+
+    public sealed class PodcastAddMemberRequest
+    {
+        public string? PodcastId { get; set; }
+        public string? Identifier { get; set; }
+        public string? DisplayName { get; set; }
+        public string? Role { get; set; }
+        public string? Responsibility { get; set; }
+        public string? Device { get; set; }
+    }
+
+    public sealed class PodcastWriterAiStartRequest
+    {
+        public string? PodcastId { get; set; }
+        public string? WriterIdentifier { get; set; }
+        public string? ContextHint { get; set; }
+    }
+
+    public sealed class PodcastWriterAiSubmitAnswersRequest
+    {
+        public Guid SessionId { get; set; }
+        public List<string>? Answers { get; set; }
+    }
+
+    public sealed class PodcastWriterAiApproveScriptRequest
+    {
+        public Guid SessionId { get; set; }
+        public string? ApprovedScript { get; set; }
+        public bool SendToHostImmediately { get; set; }
+        public int? DispatchIntervalMinutes { get; set; }
+    }
+
     public sealed class StartRecordingRequest
     {
         public string? SessionId { get; set; }
@@ -558,5 +974,37 @@ public sealed class WebsiteActionsController : ControllerBase
     {
         public string? StreamId { get; set; }
         public string? MessageId { get; set; }
+    }
+
+    private static List<string> BuildWriterAiQuestions(string? contextHint)
+    {
+        var context = string.IsNullOrWhiteSpace(contextHint) ? "this episode" : contextHint.Trim();
+        return new List<string>
+        {
+            $"What is the central story arc for {context}?",
+            "Who is the core audience and what should they feel by the end?",
+            "What are the 3 strongest talking points to cover in order?",
+            "Which call-to-action should the host deliver before the outro?",
+            "Are there tone or wording constraints to keep in the script?"
+        };
+    }
+
+    private static string BuildDraftScriptFromAnswers(IReadOnlyList<string> answers)
+    {
+        var lines = new List<string>
+        {
+            "Opening Hook",
+            answers.Count > 0 ? answers[0] : "Introduce the episode topic in one compelling line.",
+            "",
+            "Main Segment",
+            answers.Count > 1 ? answers[1] : "Cover the primary audience problem and key context.",
+            answers.Count > 2 ? answers[2] : "Deliver core points with practical examples.",
+            "",
+            "Closing & Call to Action",
+            answers.Count > 3 ? answers[3] : "Summarize key takeaways and invite listeners to engage.",
+            answers.Count > 4 ? answers[4] : "Close with a concise outro."
+        };
+
+        return string.Join('\n', lines.Where(x => !string.IsNullOrWhiteSpace(x)));
     }
 }

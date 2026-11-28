@@ -168,6 +168,8 @@ public class AppDbContext : DbContext
     // Podcast Studio Sessions (Multi-Device, Persistent Team Sessions)
     public DbSet<PodcastSession> PodcastSessions => Set<PodcastSession>();
     public DbSet<PodcastSessionDevice> PodcastSessionDevices => Set<PodcastSessionDevice>();
+    public DbSet<PodcastMember> PodcastMembers => Set<PodcastMember>();
+    public DbSet<PodcastWriterAiSession> PodcastWriterAiSessions => Set<PodcastWriterAiSession>();
     public DbSet<WorkspacePage> WorkspacePages => Set<WorkspacePage>();
     public DbSet<CompatJamSession> CompatJamSessions => Set<CompatJamSession>();
     public DbSet<CompatJournalismReport> CompatJournalismReports => Set<CompatJournalismReport>();
@@ -1331,6 +1333,35 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => new { e.SessionId, e.IsActive });
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => e.LastHeartbeatAt);
+        });
+
+        modelBuilder.Entity<PodcastMember>(entity =>
+        {
+            entity.ToTable("podcast_members");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PodcastId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Identifier).HasMaxLength(255).IsRequired();
+            entity.Property(e => e.DisplayName).HasMaxLength(255);
+            entity.Property(e => e.Role).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Responsibility).HasMaxLength(255);
+            entity.Property(e => e.Device).HasMaxLength(255);
+            entity.HasIndex(e => new { e.PodcastId, e.Identifier });
+            entity.HasIndex(e => e.Role);
+        });
+
+        modelBuilder.Entity<PodcastWriterAiSession>(entity =>
+        {
+            entity.ToTable("podcast_writer_ai_sessions");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PodcastId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.WriterIdentifier).HasMaxLength(255).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.QuestionsJson).HasColumnType("jsonb");
+            entity.Property(e => e.AnswersJson).HasColumnType("jsonb");
+            entity.Property(e => e.DraftScript).HasColumnType("text");
+            entity.Property(e => e.ApprovedScript).HasColumnType("text");
+            entity.HasIndex(e => new { e.PodcastId, e.WriterIdentifier });
+            entity.HasIndex(e => new { e.Status, e.NextDispatchAtUtc });
         });
 
         modelBuilder.Entity<WorkspacePage>(entity =>

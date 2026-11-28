@@ -148,6 +148,113 @@ SOCIAL_TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "karaoke.transcribe_and_play_instrumental",
+            "description": "Queue karaoke lyric transcription and begin instrumental playback after transcription is ready.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "trackId": {"type": "string"},
+                    "sessionId": {"type": "string"},
+                    "audioUrl": {"type": "string"},
+                    "instrumentalUrl": {"type": "string"},
+                    "trackTitle": {"type": "string"},
+                    "artistName": {"type": "string"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "podcast.add_member",
+            "description": "Add a podcast member with an explicit production role.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "podcastId": {"type": "string"},
+                    "identifier": {"type": "string"},
+                    "displayName": {"type": "string"},
+                    "role": {"type": "string"},
+                    "responsibility": {"type": "string"},
+                    "device": {"type": "string"},
+                },
+                "required": ["podcastId", "identifier"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "podcast.writer_ai_start",
+            "description": "Start a writer-with-AI-help scripting session and generate pointed questions.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "podcastId": {"type": "string"},
+                    "writerIdentifier": {"type": "string"},
+                    "contextHint": {"type": "string"},
+                },
+                "required": ["podcastId", "writerIdentifier"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "podcast.writer_ai_submit_answers",
+            "description": "Submit writer answers and generate a draft script when enough answers are present.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sessionId": {"type": "string"},
+                    "answers": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["sessionId", "answers"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "podcast.writer_ai_approve_script",
+            "description": "Approve/edit script, optionally send to host now, and configure interval dispatch.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sessionId": {"type": "string"},
+                    "approvedScript": {"type": "string"},
+                    "sendToHostImmediately": {"type": "boolean"},
+                    "dispatchIntervalMinutes": {"type": "integer"},
+                },
+                "required": ["sessionId"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "podcast.writer_ai_dispatch_due",
+            "description": "Dispatch due approved writer AI scripts based on interval schedule.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "podcast.member_roles",
+            "description": "List supported podcast member role values, including writer_with_ai_help.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+    },
 ]
 
 ENDPOINT_MAP: dict[str, dict[str, Any]] = {
@@ -159,6 +266,14 @@ ENDPOINT_MAP: dict[str, dict[str, Any]] = {
     "fetch_unread_notifications": {"method": "GET", "path": "/agent/tools/notifications/unread"},
     "get_recent_chat": {"method": "GET", "path": "/agent/tools/chat/recent/{conversation_id}"},
     "queue_karaoke_job": {"method": "POST", "path": "/agent/karaoke/generate"},
+    "karaoke.transcribe_and_play_instrumental": {"method": "POST", "path": "/api/actions/karaoke/transcribe_and_play_instrumental"},
+    "karaoke/transcribe-instrumental": {"method": "POST", "path": "/api/actions/karaoke/transcribe_and_play_instrumental"},
+    "podcast.member_roles": {"method": "GET", "path": "/api/actions/podcast/member_roles"},
+    "podcast.add_member": {"method": "POST", "path": "/api/actions/podcast/add_member"},
+    "podcast.writer_ai_start": {"method": "POST", "path": "/api/actions/podcast/writer_ai/start"},
+    "podcast.writer_ai_submit_answers": {"method": "POST", "path": "/api/actions/podcast/writer_ai/submit_answers"},
+    "podcast.writer_ai_approve_script": {"method": "POST", "path": "/api/actions/podcast/writer_ai/approve_script"},
+    "podcast.writer_ai_dispatch_due": {"method": "POST", "path": "/api/actions/podcast/writer_ai/dispatch_due"},
 }
 
 
@@ -195,7 +310,7 @@ async def execute_llm_tool_call(tool_name: str, arguments: dict[str, Any]) -> di
         query_args = {k: v for k, v in body_args.items()}
         body_args = {}
 
-    if tool_name == "fetch_unread_notifications":
+    if tool_name in {"fetch_unread_notifications", "podcast.member_roles"}:
         query_args = {k: v for k, v in body_args.items()}
         body_args = {}
 
@@ -225,4 +340,3 @@ async def execute_router_tool(payload: ToolExecuteRequest) -> dict[str, Any]:
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result
-
