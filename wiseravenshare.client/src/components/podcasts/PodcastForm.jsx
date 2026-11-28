@@ -1,14 +1,44 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, Plus } from "lucide-react";
+
+const PODCAST_FORM_DRAFT_KEY = "wrs_podcast_quickcreate_draft_v1";
 
 export default function PodcastForm({ onCreate }) {
   const [title, setTitle] = useState("");
   const [episodeNumber, setEpisodeNumber] = useState("");
   const [subjectMatter, setSubjectMatter] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PODCAST_FORM_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      setTitle(typeof draft?.title === "string" ? draft.title : "");
+      setEpisodeNumber(typeof draft?.episodeNumber === "string" ? draft.episodeNumber : "");
+      setSubjectMatter(typeof draft?.subjectMatter === "string" ? draft.subjectMatter : "");
+    } catch {
+      // Ignore draft restore errors.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        PODCAST_FORM_DRAFT_KEY,
+        JSON.stringify({
+          title,
+          episodeNumber,
+          subjectMatter,
+        })
+      );
+    } catch {
+      // Ignore draft save errors.
+    }
+  }, [title, episodeNumber, subjectMatter]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -39,6 +69,11 @@ export default function PodcastForm({ onCreate }) {
       setTitle("");
       setEpisodeNumber("");
       setSubjectMatter("");
+      try {
+        localStorage.removeItem(PODCAST_FORM_DRAFT_KEY);
+      } catch {
+        // Ignore draft clear errors.
+      }
     } finally {
       setSaving(false);
     }

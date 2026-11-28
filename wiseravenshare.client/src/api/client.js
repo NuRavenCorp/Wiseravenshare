@@ -417,6 +417,29 @@ const uploadViaMediaController = async (
   };
 };
 
+const resolveUploadedMediaUrl = (payload) => {
+  if (!payload || typeof payload !== "object") return "";
+  return (
+    payload.mediaUrl ||
+    payload.media_url ||
+    payload.filePath ||
+    payload.file_path ||
+    payload.file?.mediaUrl ||
+    payload.file?.media_url ||
+    payload.file_url ||
+    payload.file_uri ||
+    payload.videoUrl ||
+    payload.video_url ||
+    payload.video?.videoUrl ||
+    payload.video?.video_url ||
+    payload.video?.mediaUrl ||
+    payload.video?.media_url ||
+    payload.source ||
+    payload.source_url ||
+    ""
+  );
+};
+
 const FUNCTION_ROUTE_ALIASES = {
   SocialCrossPost: "social-cross-posts",
   ListMusicAnalyses: "list-music-analysis",
@@ -1161,7 +1184,19 @@ export const apiClient = {
       body.append("privacy", fields.privacy || "unlisted");
       body.append("storageMode", fields.storageMode || "permanent");
       body.append("isPermanent", fields.isPermanent === false ? "false" : "true");
-      return request("/api/ravensight/media/videos/save", { method: "POST", body });
+      return request("/api/ravensight/media/videos/save", { method: "POST", body }).then((data) => {
+        const mediaUrl = resolveUploadedMediaUrl(data);
+        return {
+          ...data,
+          mediaUrl,
+          file_url: mediaUrl,
+          file_uri: mediaUrl,
+          file: {
+            ...(data?.file || {}),
+            mediaUrl: data?.file?.mediaUrl || mediaUrl,
+          },
+        };
+      });
     },
     deleteVideo(videoId) {
       return requestJson(`/api/ravensight/media/videos/${encodeURIComponent(videoId)}`, { method: "DELETE" });

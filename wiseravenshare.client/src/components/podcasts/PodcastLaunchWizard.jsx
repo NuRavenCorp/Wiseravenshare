@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,9 +53,9 @@ const DEVICE_OPTIONS = [
 ];
 
 const STEPS = [
-  { id: "team", label: "Team & Collab", icon: Users },
   { id: "basics", label: "Episode Setup", icon: Film },
   { id: "video", label: "Video Upload", icon: Upload },
+  { id: "team", label: "Team & Collab", icon: Users },
 ];
 
 const PODCAST_AI_FEATURES = [
@@ -85,6 +85,8 @@ const PODCAST_AI_FEATURES = [
     description: "Enable real-time conversational voice experiences.",
   },
 ];
+
+const PODCAST_LAUNCH_DRAFT_KEY = "wrs_podcast_launch_draft_v1";
 
 export default function PodcastLaunchWizard({ onComplete, onCancel }) {
   const [step, setStep] = useState(0);
@@ -117,6 +119,78 @@ export default function PodcastLaunchWizard({ onComplete, onCancel }) {
   const [members, setMembers] = useState([]);
 
   const createdRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PODCAST_LAUNCH_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      setStep(Number.isFinite(Number(draft?.step)) ? Number(draft.step) : 0);
+      setTitle(typeof draft?.title === "string" ? draft.title : "");
+      setEpisodeNumber(typeof draft?.episodeNumber === "string" ? draft.episodeNumber : "");
+      setSubjectMatter(typeof draft?.subjectMatter === "string" ? draft.subjectMatter : "");
+      setEpisodeScript(typeof draft?.episodeScript === "string" ? draft.episodeScript : "");
+      setPodcastAiSetup(
+        draft?.podcastAiSetup && typeof draft.podcastAiSetup === "object"
+          ? {
+              automatic_transcription: Boolean(draft.podcastAiSetup.automatic_transcription),
+              speaker_diarization: Boolean(draft.podcastAiSetup.speaker_diarization),
+              auto_chapters: Boolean(draft.podcastAiSetup.auto_chapters),
+              content_insights: Boolean(draft.podcastAiSetup.content_insights),
+              voice_agent: Boolean(draft.podcastAiSetup.voice_agent),
+            }
+          : {
+              automatic_transcription: true,
+              speaker_diarization: true,
+              auto_chapters: true,
+              content_insights: true,
+              voice_agent: false,
+            }
+      );
+      setVideoUri(typeof draft?.videoUri === "string" ? draft.videoUri : "");
+      setVideoInputMode(draft?.videoInputMode === "feed" ? "feed" : "upload");
+      setTeamName(typeof draft?.teamName === "string" ? draft.teamName : "");
+      setPurpose(typeof draft?.purpose === "string" ? draft.purpose : "");
+      setMembers(Array.isArray(draft?.members) ? draft.members : []);
+    } catch {
+      // Ignore draft restore errors.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        PODCAST_LAUNCH_DRAFT_KEY,
+        JSON.stringify({
+          step,
+          title,
+          episodeNumber,
+          subjectMatter,
+          episodeScript,
+          podcastAiSetup,
+          videoUri,
+          videoInputMode,
+          teamName,
+          purpose,
+          members,
+        })
+      );
+    } catch {
+      // Ignore draft save errors.
+    }
+  }, [
+    step,
+    title,
+    episodeNumber,
+    subjectMatter,
+    episodeScript,
+    podcastAiSetup,
+    videoUri,
+    videoInputMode,
+    teamName,
+    purpose,
+    members,
+  ]);
 
   const buildAiPricingPayload = () => ({
     assemblyai_setup: {
@@ -240,6 +314,11 @@ export default function PodcastLaunchWizard({ onComplete, onCancel }) {
       }
 
       await apiClient.entities.Podcast.update(pod.id, updatePayload);
+      try {
+        localStorage.removeItem(PODCAST_LAUNCH_DRAFT_KEY);
+      } catch {
+        // Ignore draft clear errors.
+      }
       onComplete(pod, { startTab: videoInputMode === "feed" ? "record" : "script" });
     } catch (e) {
       setError(e?.response?.data?.error || e?.message || "Failed to create episode");
@@ -248,7 +327,6 @@ export default function PodcastLaunchWizard({ onComplete, onCancel }) {
     }
   };
 
-  const canNextTeam = teamName.trim() && members.length > 0;
   const canNextBasics = title.trim() && episodeNumber && subjectMatter.trim();
   return (
     <div className="space-y-6">
@@ -293,11 +371,169 @@ export default function PodcastLaunchWizard({ onComplete, onCancel }) {
         </div>
       )}
 
-      {/* Step 1: Team & Collab */}
+      {/* Step 1: Basics */}
       {step === 0 && (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-heading text-lg text-foreground mb-1">Start a New Episode</h3>
+            <p className="text-sm text-muted-foreground">Set title/topic and draft your episode script (used as cue cards during recording).</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Title</Label>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Episode title" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Episode #</Label>
+              <Input type="number" min="1" value={episodeNumber} onChange={(e) => setEpisodeNumber(e.target.value)} placeholder="1" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Subject Matter</Label>
+              <Input value={subjectMatter} onChange={(e) => setSubjectMatter(e.target.value)} placeholder="Topic of the episode" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Episode Script (cue-card source)</Label>
+            <Textarea
+              value={episodeScript}
+              onChange={(e) => setEpisodeScript(e.target.value)}
+              placeholder="Write script lines. Each non-empty line can be shown as a cue card while recording."
+              className="min-h-[160px]"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs text-muted-foreground">Podcast AI setup</Label>
+            <div className="space-y-2">
+              {PODCAST_AI_FEATURES.map((feature) => (
+                <label
+                  key={feature.key}
+                  className="flex items-start gap-3 p-3 rounded-lg border border-border bg-card cursor-pointer hover:border-primary/30 transition-colors"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(podcastAiSetup[feature.key])}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setPodcastAiSetup((prev) => ({
+                        ...prev,
+                        [feature.key]: checked,
+                      }));
+                    }}
+                    className="w-4 h-4 rounded mt-0.5"
+                  />
+                  <div className="space-y-0.5">
+                    <p className="text-sm text-foreground">{feature.label}</p>
+                    <p className="text-xs text-muted-foreground">{feature.description}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={handleNextToVideo}>
+              Next: Video Upload / Feed <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: Video Upload */}
+      {step === 1 && (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-heading text-lg text-foreground mb-1">Video Source</h3>
+            <p className="text-sm text-muted-foreground">Choose whether to upload your episode video now or launch directly into a live video feed.</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setVideoInputMode("upload")}
+              className={`rounded-lg border p-4 text-left transition-colors ${
+                videoInputMode === "upload"
+                  ? "border-primary bg-primary/10"
+                  : "border-border bg-card hover:border-primary/40"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <Upload className="w-4 h-4 text-primary" />
+                Upload Episode Video
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Attach MP4, WebM, or MOV now.</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setVideoInputMode("feed")}
+              className={`rounded-lg border p-4 text-left transition-colors ${
+                videoInputMode === "feed"
+                  ? "border-primary bg-primary/10"
+                  : "border-border bg-card hover:border-primary/40"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <Video className="w-4 h-4 text-primary" />
+                Start Video Feed(s) Command
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Launch the episode and go straight to recording.</p>
+            </button>
+          </div>
+
+          {videoInputMode === "upload" && (
+            <>
+              {videoUri ? (
+                <video src={videoUri} controls className="w-full max-h-[300px] rounded-lg border border-border" />
+              ) : (
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading}
+                  className="w-full aspect-video rounded-lg border border-dashed border-border flex flex-col items-center justify-center bg-card/50 hover:border-primary/40 transition-colors"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 className="w-8 h-8 animate-spin text-primary mb-3" />
+                      <p className="text-sm text-muted-foreground">Uploading...</p>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-8 h-8 text-muted-foreground mb-3" />
+                      <p className="text-sm text-foreground">Click to upload video</p>
+                      <p className="text-xs text-muted-foreground mt-1">MP4, WebM, MOV</p>
+                    </>
+                  )}
+                </button>
+              )}
+              <input ref={fileInputRef} type="file" accept="video/*" onChange={handleVideoUpload} className="hidden" />
+            </>
+          )}
+
+          {videoInputMode === "upload" && videoUri && !uploading && (
+            <Button onClick={() => fileInputRef.current?.click()} variant="outline" size="sm">
+              <Upload className="w-4 h-4" /> Replace Video
+            </Button>
+          )}
+
+          <div className="flex justify-between">
+            <Button variant="ghost" onClick={() => setStep(0)}>
+              <ChevronLeft className="w-4 h-4" /> Back
+            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setStep(2)}>
+                Next: Team &amp; Collab (optional) <ChevronRight className="w-4 h-4" />
+              </Button>
+              <Button onClick={handleFinish} disabled={saving || !canNextBasics}>
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Launch Episode
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Step 3: Team & Collab (optional) */}
+      {step === 2 && (
         <div className="space-y-5">
           <div>
-            <h3 className="font-heading text-lg text-foreground mb-1">Build Your Collaboration Team First</h3>
+            <h3 className="font-heading text-lg text-foreground mb-1">Build Your Collaboration Team (optional)</h3>
             <p className="text-sm text-muted-foreground">
               Select team members by email, WiseRavenShare user ID, or invite token, then assign roles now or let the crew choose later.
             </p>
@@ -382,165 +618,15 @@ export default function PodcastLaunchWizard({ onComplete, onCancel }) {
           )}
 
           <div className="flex justify-end">
-            <Button onClick={() => setStep(1)} disabled={!canNextTeam}>
-              Next: Episode Setup <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Step 2: Basics */}
-      {step === 1 && (
-        <div className="space-y-4">
-          <div>
-            <h3 className="font-heading text-lg text-foreground mb-1">Start a New Episode</h3>
-            <p className="text-sm text-muted-foreground">Set title/topic and draft your episode script (used as cue cards during recording).</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Title</Label>
-              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Episode title" />
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => setStep(1)}>
+                <ChevronLeft className="w-4 h-4" /> Back
+              </Button>
+              <Button onClick={handleFinish} disabled={saving || !canNextBasics}>
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Launch Episode
+              </Button>
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Episode #</Label>
-              <Input type="number" min="1" value={episodeNumber} onChange={(e) => setEpisodeNumber(e.target.value)} placeholder="1" />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Subject Matter</Label>
-              <Input value={subjectMatter} onChange={(e) => setSubjectMatter(e.target.value)} placeholder="Topic of the episode" />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Episode Script (cue-card source)</Label>
-            <Textarea
-              value={episodeScript}
-              onChange={(e) => setEpisodeScript(e.target.value)}
-              placeholder="Write script lines. Each non-empty line can be shown as a cue card while recording."
-              className="min-h-[160px]"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label className="text-xs text-muted-foreground">Podcast AI setup</Label>
-            <div className="space-y-2">
-              {PODCAST_AI_FEATURES.map((feature) => (
-                <label
-                  key={feature.key}
-                  className="flex items-start gap-3 p-3 rounded-lg border border-border bg-card cursor-pointer hover:border-primary/30 transition-colors"
-                >
-                  <input
-                    type="checkbox"
-                    checked={Boolean(podcastAiSetup[feature.key])}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setPodcastAiSetup((prev) => ({
-                        ...prev,
-                        [feature.key]: checked,
-                      }));
-                    }}
-                    className="w-4 h-4 rounded mt-0.5"
-                  />
-                  <div className="space-y-0.5">
-                    <p className="text-sm text-foreground">{feature.label}</p>
-                    <p className="text-xs text-muted-foreground">{feature.description}</p>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="flex justify-between">
-            <Button variant="ghost" onClick={() => setStep(0)}>
-              <ChevronLeft className="w-4 h-4" /> Back
-            </Button>
-            <Button onClick={handleNextToVideo}>
-              Next: Upload Video <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Step 3: Video Upload */}
-      {step === 2 && (
-        <div className="space-y-4">
-          <div>
-            <h3 className="font-heading text-lg text-foreground mb-1">Video Source</h3>
-            <p className="text-sm text-muted-foreground">Choose whether to upload your episode video now or launch directly into a live video feed.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setVideoInputMode("upload")}
-              className={`rounded-lg border p-4 text-left transition-colors ${
-                videoInputMode === "upload"
-                  ? "border-primary bg-primary/10"
-                  : "border-border bg-card hover:border-primary/40"
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <Upload className="w-4 h-4 text-primary" />
-                Upload Episode Video
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Attach MP4, WebM, or MOV now.</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setVideoInputMode("feed")}
-              className={`rounded-lg border p-4 text-left transition-colors ${
-                videoInputMode === "feed"
-                  ? "border-primary bg-primary/10"
-                  : "border-border bg-card hover:border-primary/40"
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <Video className="w-4 h-4 text-primary" />
-                Start Video Feed
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Launch the episode and go straight to recording.</p>
-            </button>
-          </div>
-
-          {videoInputMode === "upload" && (
-            <>
-              {videoUri ? (
-                <video src={videoUri} controls className="w-full max-h-[300px] rounded-lg border border-border" />
-              ) : (
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                  className="w-full aspect-video rounded-lg border border-dashed border-border flex flex-col items-center justify-center bg-card/50 hover:border-primary/40 transition-colors"
-                >
-                  {uploading ? (
-                    <>
-                      <Loader2 className="w-8 h-8 animate-spin text-primary mb-3" />
-                      <p className="text-sm text-muted-foreground">Uploading...</p>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-8 h-8 text-muted-foreground mb-3" />
-                      <p className="text-sm text-foreground">Click to upload video</p>
-                      <p className="text-xs text-muted-foreground mt-1">MP4, WebM, MOV</p>
-                    </>
-                  )}
-                </button>
-              )}
-              <input ref={fileInputRef} type="file" accept="video/*" onChange={handleVideoUpload} className="hidden" />
-            </>
-          )}
-
-          {videoInputMode === "upload" && videoUri && !uploading && (
-            <Button onClick={() => fileInputRef.current?.click()} variant="outline" size="sm">
-              <Upload className="w-4 h-4" /> Replace Video
-            </Button>
-          )}
-
-          <div className="flex justify-between">
-            <Button variant="ghost" onClick={() => setStep(1)}>
-              <ChevronLeft className="w-4 h-4" /> Back
-            </Button>
-            <Button onClick={handleFinish} disabled={saving || !canNextBasics || !canNextTeam}>
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-              Launch Episode
-            </Button>
           </div>
         </div>
       )}

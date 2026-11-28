@@ -228,6 +228,10 @@ export default function RecordingSession({ podcast, onUpdate }) {
       };
     });
   }, [liveStreams, monitorRoster, remotePeers]);
+  const hasActiveRemoteFeed = useMemo(
+    () => monitorFeeds.some((feed) => Boolean(feed?.stream)),
+    [monitorFeeds]
+  );
 
   const publishStudioState = useCallback(
     async (overrides = {}) => {
@@ -586,6 +590,13 @@ export default function RecordingSession({ podcast, onUpdate }) {
       const currentFeed = monitorFeeds[mainCam];
       const currentHasSource = Boolean(currentFeed?.stream || streamRefs.current[mainCam]);
       if (!currentHasSource || preferredIndex !== mainCam) {
+        if (monitorFeeds[preferredIndex]?.stream) {
+          const feed = monitorFeeds[preferredIndex];
+          const camLabel = CAM_SLOTS[preferredIndex]?.label || `Cam ${preferredIndex + 1}`;
+          setNewDeviceAlert(
+            `Live feed active on ${camLabel}${feed?.peer?.name ? ` (${feed.peer.name})` : ""}`
+          );
+        }
         setMainCam(preferredIndex);
         void saveStudioSnapshot(buildStudioSnapshot({ mainCam: preferredIndex }));
         void publishStudioState({ mainCam: preferredIndex });
@@ -1230,21 +1241,37 @@ export default function RecordingSession({ podcast, onUpdate }) {
               Use one join room for tablets, Macs, and PCs. Starting the episode will automatically keep this room active.
             </p>
           </div>
-          {!liveSessionCode ? (
-            <Button variant="outline" onClick={ensureLiveSessionCode}>
-              <Wifi className="w-4 h-4" /> Prepare live crew feeds
-            </Button>
-          ) : (
+          <div className="flex items-center gap-2">
             <span
-              className={`text-xs px-3 py-1 rounded-full ${
-                liveConnected
+              className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full ${
+                hasActiveRemoteFeed
                   ? "bg-green-500/15 text-green-500"
-                  : "bg-secondary/40 text-muted-foreground"
+                  : "bg-amber-500/15 text-amber-500"
               }`}
             >
-              {liveConnected ? "Host room connected" : "Connecting host room"}
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  hasActiveRemoteFeed ? "bg-green-500 animate-pulse" : "bg-amber-500"
+                }`}
+              />
+              {hasActiveRemoteFeed ? "Feed live on host" : "Waiting for device feed"}
             </span>
-          )}
+            {!liveSessionCode ? (
+              <Button variant="outline" onClick={ensureLiveSessionCode}>
+                <Wifi className="w-4 h-4" /> Start Video Feed(s) Command
+              </Button>
+            ) : (
+              <span
+                className={`text-xs px-3 py-1 rounded-full ${
+                  liveConnected
+                    ? "bg-green-500/15 text-green-500"
+                    : "bg-secondary/40 text-muted-foreground"
+                }`}
+              >
+                {liveConnected ? "Host room connected" : "Connecting host room"}
+              </span>
+            )}
+          </div>
         </div>
 
         {liveFeedError && (

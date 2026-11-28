@@ -224,7 +224,7 @@ export default function PodcastsPanel() {
                 onClick={() => changeTab("record")}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20"
               >
-                <Radio className="w-4 h-4" /> Start Episode
+                <Radio className="w-4 h-4" /> Start Video Feed(s)
               </button>
             )}
           </div>
