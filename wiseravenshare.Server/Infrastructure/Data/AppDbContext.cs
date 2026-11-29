@@ -174,6 +174,7 @@ public class AppDbContext : DbContext
     public DbSet<CompatJamSession> CompatJamSessions => Set<CompatJamSession>();
     public DbSet<CompatJournalismReport> CompatJournalismReports => Set<CompatJournalismReport>();
     public DbSet<CompatVibe> CompatVibes => Set<CompatVibe>();
+    public DbSet<CompatPodcast> CompatPodcasts => Set<CompatPodcast>();
     public DbSet<ExternalVerifier> ExternalVerifiers => Set<ExternalVerifier>();
 
     // Media Library (user saved photos, videos, music with visibility control)

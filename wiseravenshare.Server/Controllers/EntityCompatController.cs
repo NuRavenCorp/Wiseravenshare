@@ -87,6 +87,7 @@ public sealed partial class EntityCompatController : ControllerBase
                 "jamsession" => Ok(await FilterJamSessionsAsync(userId, body, limit, cancellationToken)),
                 "journalismreport" => Ok(await FilterJournalismReportsAsync(userId, body, limit, cancellationToken)),
                 "vibe" => Ok(await FilterVibesAsync(userId, body, limit, cancellationToken)),
+                "podcast" => Ok(await FilterPodcastsAsync(userId, body, limit, cancellationToken)),
                 "invitation" => Ok(FilterInvitations(userId, body, limit)),
                 "team" => Ok(FilterTeams(userId, body, limit)),
                 _ => Ok(EmptyResult())
@@ -116,6 +117,7 @@ public sealed partial class EntityCompatController : ControllerBase
             {
                 "post" => await AggregatePostsAsync(userId, cancellationToken),
                 "vibe" => await AggregateVibesAsync(userId, body, cancellationToken),
+                "podcast" => await AggregatePodcastsAsync(userId, body, cancellationToken),
                 "wisecointransaction" or "wisecoin" => await AggregateWiseCoinsAsync(userId, cancellationToken),
                 _ => (object)new { count = 0, total = 0, sum = 0m, balance = 0m, rows = new[] { new { sum_amount = 0m } }, items = Array.Empty<object>() }
             };
@@ -153,6 +155,7 @@ public sealed partial class EntityCompatController : ControllerBase
                 "livestream" => CountLiveStreams(body),
                 "jamsession" => await CountJamSessionsAsync(userId, body, cancellationToken),
                 "vibe" => await CountVibesAsync(userId, body, cancellationToken),
+                "podcast" => await CountPodcastsAsync(userId, body, cancellationToken),
                 "invitation" => CountInvitations(userId),
                 "team" => CountTeams(userId, body),
                 _ => 0
@@ -195,6 +198,11 @@ public sealed partial class EntityCompatController : ControllerBase
         if (string.Equals(entityName, "Vibe", StringComparison.OrdinalIgnoreCase))
         {
             return await CreateVibeCompat(payload);
+        }
+
+        if (string.Equals(entityName, "Podcast", StringComparison.OrdinalIgnoreCase))
+        {
+            return await CreatePodcastCompat(payload);
         }
 
         if (string.Equals(entityName, "Team", StringComparison.OrdinalIgnoreCase))
@@ -279,6 +287,11 @@ public sealed partial class EntityCompatController : ControllerBase
         if (string.Equals(entityName, "Vibe", StringComparison.OrdinalIgnoreCase))
         {
             return await UpdateVibeCompat(id, payload);
+        }
+
+        if (string.Equals(entityName, "Podcast", StringComparison.OrdinalIgnoreCase))
+        {
+            return await UpdatePodcastCompat(id, payload);
         }
 
         if (!string.Equals(entityName, "LiveStream", StringComparison.OrdinalIgnoreCase))
@@ -923,8 +936,498 @@ public sealed partial class EntityCompatController : ControllerBase
         return null;
     }
 
-private async Task EnsureVibeStorageAsync(CancellationToken cancellationToken = default)
+    private async Task EnsurePodcastStorageAsync(CancellationToken cancellationToken = default)
 {
+        await _db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS app_data.compat_podcasts (
+                id TEXT PRIMARY KEY,
+                created_by_id TEXT NOT NULL,
+                description TEXT NULL,
+                title TEXT NOT NULL,
+                episode_number DOUBLE PRECISION NOT NULL,
+                subject_matter TEXT NOT NULL,
+                script TEXT NULL,
+                script_status TEXT NOT NULL DEFAULT 'draft',
+                itinerary JSONB NOT NULL DEFAULT '[]'::jsonb,
+                lineup_status TEXT NOT NULL DEFAULT 'pending',
+                status TEXT NOT NULL DEFAULT 'planning',
+                board_stage TEXT NOT NULL DEFAULT 'backlog',
+                is_premium BOOLEAN NOT NULL DEFAULT FALSE,
+                episode_media_uri TEXT NULL,
+                raw_media_uri TEXT NULL,
+                intro_uri TEXT NULL,
+                outro_uri TEXT NULL,
+                teaser_text TEXT NULL,
+                teaser_video_uri TEXT NULL,
+                price_monthly DOUBLE PRECISION NULL,
+                price_one_time DOUBLE PRECISION NULL,
+                ai_pricing JSONB NOT NULL DEFAULT '{}'::jsonb,
+                team_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+                production_timeline JSONB NOT NULL DEFAULT '[]'::jsonb,
+                view_count DOUBLE PRECISION NOT NULL DEFAULT 0,
+                created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_date TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS ix_compat_podcasts_created_by_id ON app_data.compat_podcasts(created_by_id);
+            CREATE INDEX IF NOT EXISTS ix_compat_podcasts_status ON app_data.compat_podcasts(status);
+            CREATE INDEX IF NOT EXISTS ix_compat_podcasts_episode_number ON app_data.compat_podcasts(episode_number DESC);
+            CREATE INDEX IF NOT EXISTS ix_compat_podcasts_updated_date ON app_data.compat_podcasts(updated_date DESC);
+            """,
+            cancellationToken);
+    }
+
+    private async Task<EntityFilterResponse> FilterPodcastsAsync(
+        Guid userId, JsonElement body, int limit, CancellationToken cancellationToken)
+    {
+        await EnsurePodcastStorageAsync(cancellationToken);
+
+        var userIdText = ResolveCurrentUserIdString();
+        var isAdmin = User.IsInRole("Admin");
+        var id = ReadString(body, "query.id");
+        var createdById = ReadString(body, "query.created_by_id");
+        var status = ReadString(body, "query.status");
+        var statusIn = TryReadStringArray(body, "query.status.$in");
+        var boardStage = ReadString(body, "query.board_stage");
+        var sort = ReadString(body, "options.sort");
+
+        var query = _db.CompatPodcasts.AsNoTracking();
+
+        if (!isAdmin)
+        {
+            query = string.IsNullOrWhiteSpace(userIdText)
+                ? query.Where(x => x.Status == "published")
+                : query.Where(x => x.Status == "published" || x.CreatedById == userIdText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            query = query.Where(x => x.Id == id);
+        }
+
+        if (!string.IsNullOrWhiteSpace(createdById))
+        {
+            query = query.Where(x => x.CreatedById == createdById);
+        }
+
+        if (statusIn is { Length: > 0 })
+        {
+            var normalized = statusIn
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .ToArray();
+            if (normalized.Length > 0)
+            {
+                query = query.Where(x => normalized.Contains(x.Status));
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(x => x.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(boardStage))
+        {
+            query = query.Where(x => x.BoardStage == boardStage);
+        }
+
+        if (TryReadBool(body, "query.is_premium", out var isPremium))
+        {
+            query = query.Where(x => x.IsPremium == isPremium);
+        }
+
+        query = sort switch
+        {
+            "episode_number" => query.OrderBy(x => x.EpisodeNumber),
+            "-episode_number" => query.OrderByDescending(x => x.EpisodeNumber),
+            "created_date" => query.OrderBy(x => x.CreatedDate),
+            "-created_date" => query.OrderByDescending(x => x.CreatedDate),
+            "updated_date" => query.OrderBy(x => x.UpdatedDate),
+            "-updated_date" => query.OrderByDescending(x => x.UpdatedDate),
+            _ => query.OrderByDescending(x => x.UpdatedDate)
+        };
+
+        var rows = await query.Take(limit).ToListAsync(cancellationToken);
+        var items = rows.Select(MapPodcastCompatRow).Cast<object>().ToList();
+        return new EntityFilterResponse { Items = items, Total = items.Count };
+    }
+
+    private async Task<int> CountPodcastsAsync(Guid userId, JsonElement body, CancellationToken cancellationToken)
+    {
+        await EnsurePodcastStorageAsync(cancellationToken);
+
+        var userIdText = ResolveCurrentUserIdString();
+        var isAdmin = User.IsInRole("Admin");
+        var createdById = ReadString(body, "query.created_by_id");
+        var status = ReadString(body, "query.status");
+        var statusIn = TryReadStringArray(body, "query.status.$in");
+        var boardStage = ReadString(body, "query.board_stage");
+
+        var query = _db.CompatPodcasts.AsNoTracking();
+
+        if (!isAdmin)
+        {
+            query = string.IsNullOrWhiteSpace(userIdText)
+                ? query.Where(x => x.Status == "published")
+                : query.Where(x => x.Status == "published" || x.CreatedById == userIdText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(createdById))
+        {
+            query = query.Where(x => x.CreatedById == createdById);
+        }
+
+        if (statusIn is { Length: > 0 })
+        {
+            var normalized = statusIn
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .ToArray();
+            if (normalized.Length > 0)
+            {
+                query = query.Where(x => normalized.Contains(x.Status));
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(x => x.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(boardStage))
+        {
+            query = query.Where(x => x.BoardStage == boardStage);
+        }
+
+        if (TryReadBool(body, "query.is_premium", out var isPremium))
+        {
+            query = query.Where(x => x.IsPremium == isPremium);
+        }
+
+        return await query.CountAsync(cancellationToken);
+    }
+
+    private async Task<object> AggregatePodcastsAsync(Guid userId, JsonElement body, CancellationToken cancellationToken)
+    {
+        await EnsurePodcastStorageAsync(cancellationToken);
+
+        var userIdText = ResolveCurrentUserIdString();
+        var isAdmin = User.IsInRole("Admin");
+        var createdById = ReadString(body, "query.created_by_id");
+        var status = ReadString(body, "query.status");
+        var groupBy = ReadString(body, "groupBy");
+        var sumField = ReadString(body, "sum");
+
+        var query = _db.CompatPodcasts.AsNoTracking();
+
+        if (!isAdmin)
+        {
+            query = string.IsNullOrWhiteSpace(userIdText)
+                ? query.Where(x => x.Status == "published")
+                : query.Where(x => x.Status == "published" || x.CreatedById == userIdText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(createdById))
+        {
+            query = query.Where(x => x.CreatedById == createdById);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(x => x.Status == status);
+        }
+
+        if (string.Equals(groupBy, "status", StringComparison.OrdinalIgnoreCase))
+        {
+            var includeViewSum = string.Equals(sumField, "view_count", StringComparison.OrdinalIgnoreCase);
+            var rows = await query
+                .GroupBy(x => x.Status)
+                .Select(g => new
+                {
+                    status = g.Key,
+                    count = g.Count(),
+                    sum_view_count = includeViewSum ? g.Sum(x => x.ViewCount) : 0
+                })
+                .OrderByDescending(g => g.count)
+                .ToListAsync(cancellationToken);
+
+            return new
+            {
+                rows,
+                count = rows.Sum(r => r.count),
+                total = rows.Sum(r => r.count),
+                sum = rows.Sum(r => r.sum_view_count)
+            };
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var sum = string.Equals(sumField, "view_count", StringComparison.OrdinalIgnoreCase)
+            ? await query.SumAsync(x => x.ViewCount, cancellationToken)
+            : 0;
+        return new { rows = Array.Empty<object>(), count = total, total, sum };
+    }
+
+    private async Task<IActionResult> CreatePodcastCompat(JsonElement payload)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized(new { message = "Invalid user session." });
+        }
+
+        var title = ReadString(payload, "title");
+        var subjectMatter = ReadString(payload, "subject_matter");
+        var episodeNumber = TryReadDecimal(payload, "episode_number");
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return BadRequest(new { message = "title is required." });
+        }
+
+        if (!episodeNumber.HasValue)
+        {
+            return BadRequest(new { message = "episode_number is required." });
+        }
+
+        if (string.IsNullOrWhiteSpace(subjectMatter))
+        {
+            return BadRequest(new { message = "subject_matter is required." });
+        }
+
+        await EnsurePodcastStorageAsync();
+
+        var userIdText = ResolveCurrentUserIdString();
+        var now = DateTime.UtcNow;
+        var row = new CompatPodcast
+        {
+            Id = ReadString(payload, "id") is { Length: > 0 } customId ? customId : Guid.NewGuid().ToString("N"),
+            CreatedById = string.IsNullOrWhiteSpace(userIdText) ? userId.ToString() : userIdText,
+            Description = ReadString(payload, "description"),
+            Title = title.Trim(),
+            EpisodeNumber = (double)episodeNumber.Value,
+            SubjectMatter = subjectMatter.Trim(),
+            Script = ReadString(payload, "script"),
+            ScriptStatus = ReadString(payload, "script_status") is { Length: > 0 } scriptStatus ? scriptStatus.Trim() : "draft",
+            ItineraryJson = ReadJsonRawProperty(payload, "itinerary", "[]"),
+            LineupStatus = ReadString(payload, "lineup_status") is { Length: > 0 } lineupStatus ? lineupStatus.Trim() : "pending",
+            Status = ReadString(payload, "status") is { Length: > 0 } status ? status.Trim() : "planning",
+            BoardStage = ReadString(payload, "board_stage") is { Length: > 0 } boardStage ? boardStage.Trim() : "backlog",
+            IsPremium = ReadBool(payload, "is_premium", false),
+            EpisodeMediaUri = ReadString(payload, "episode_media_uri"),
+            RawMediaUri = ReadString(payload, "raw_media_uri"),
+            IntroUri = ReadString(payload, "intro_uri"),
+            OutroUri = ReadString(payload, "outro_uri"),
+            TeaserText = ReadString(payload, "teaser_text"),
+            TeaserVideoUri = ReadString(payload, "teaser_video_uri"),
+            PriceMonthly = TryReadDecimal(payload, "price_monthly") is { } priceMonthly ? (double)priceMonthly : null,
+            PriceOneTime = TryReadDecimal(payload, "price_one_time") is { } priceOneTime ? (double)priceOneTime : null,
+            AiPricingJson = ReadJsonRawProperty(payload, "ai_pricing", "{}"),
+            TeamIdsJson = ReadJsonRawProperty(payload, "team_ids", "[]"),
+            ProductionTimelineJson = ReadJsonRawProperty(payload, "production_timeline", "[]"),
+            ViewCount = TryReadDecimal(payload, "view_count") is { } viewCount ? (double)viewCount : 0,
+            CreatedDate = now,
+            UpdatedDate = now
+        };
+
+        _db.CompatPodcasts.Add(row);
+        await _db.SaveChangesAsync();
+        return Ok(MapPodcastCompatRow(row));
+    }
+
+    private async Task<IActionResult> UpdatePodcastCompat(string id, JsonElement payload)
+    {
+        var userId = User.GetUserId();
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized(new { message = "Invalid user session." });
+        }
+
+        await EnsurePodcastStorageAsync();
+
+        var row = await _db.CompatPodcasts.FirstOrDefaultAsync(x => x.Id == id);
+        if (row is null)
+        {
+            return NotFound(new { message = "Podcast not found." });
+        }
+
+        var userIdText = ResolveCurrentUserIdString();
+        if (!User.IsInRole("Admin") && !string.Equals(row.CreatedById, userIdText, StringComparison.OrdinalIgnoreCase))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You do not have access to update this podcast." });
+        }
+
+        var title = ReadString(payload, "title");
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            row.Title = title.Trim();
+        }
+
+        var description = ReadString(payload, "description");
+        if (description is not null)
+        {
+            row.Description = description;
+        }
+
+        if (TryReadDecimal(payload, "episode_number") is { } episodeNumber)
+        {
+            row.EpisodeNumber = (double)episodeNumber;
+        }
+
+        var subjectMatter = ReadString(payload, "subject_matter");
+        if (!string.IsNullOrWhiteSpace(subjectMatter))
+        {
+            row.SubjectMatter = subjectMatter.Trim();
+        }
+
+        var script = ReadString(payload, "script");
+        if (script is not null)
+        {
+            row.Script = script;
+        }
+
+        var scriptStatus = ReadString(payload, "script_status");
+        if (!string.IsNullOrWhiteSpace(scriptStatus))
+        {
+            row.ScriptStatus = scriptStatus.Trim();
+        }
+
+        var lineupStatus = ReadString(payload, "lineup_status");
+        if (!string.IsNullOrWhiteSpace(lineupStatus))
+        {
+            row.LineupStatus = lineupStatus.Trim();
+        }
+
+        var status = ReadString(payload, "status");
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            row.Status = status.Trim();
+        }
+
+        var boardStage = ReadString(payload, "board_stage");
+        if (!string.IsNullOrWhiteSpace(boardStage))
+        {
+            row.BoardStage = boardStage.Trim();
+        }
+
+        if (TryReadBool(payload, "is_premium", out var isPremium))
+        {
+            row.IsPremium = isPremium;
+        }
+
+        var episodeMediaUri = ReadString(payload, "episode_media_uri");
+        if (episodeMediaUri is not null)
+        {
+            row.EpisodeMediaUri = episodeMediaUri;
+        }
+
+        var rawMediaUri = ReadString(payload, "raw_media_uri");
+        if (rawMediaUri is not null)
+        {
+            row.RawMediaUri = rawMediaUri;
+        }
+
+        var introUri = ReadString(payload, "intro_uri");
+        if (introUri is not null)
+        {
+            row.IntroUri = introUri;
+        }
+
+        var outroUri = ReadString(payload, "outro_uri");
+        if (outroUri is not null)
+        {
+            row.OutroUri = outroUri;
+        }
+
+        var teaserText = ReadString(payload, "teaser_text");
+        if (teaserText is not null)
+        {
+            row.TeaserText = teaserText;
+        }
+
+        var teaserVideoUri = ReadString(payload, "teaser_video_uri");
+        if (teaserVideoUri is not null)
+        {
+            row.TeaserVideoUri = teaserVideoUri;
+        }
+
+        if (payload.TryGetProperty("price_monthly", out var priceMonthlyElement))
+        {
+            row.PriceMonthly = priceMonthlyElement.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                ? null
+                : TryReadDecimal(payload, "price_monthly") is { } priceMonthly ? (double)priceMonthly : row.PriceMonthly;
+        }
+
+        if (payload.TryGetProperty("price_one_time", out var priceOneTimeElement))
+        {
+            row.PriceOneTime = priceOneTimeElement.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                ? null
+                : TryReadDecimal(payload, "price_one_time") is { } priceOneTime ? (double)priceOneTime : row.PriceOneTime;
+        }
+
+        if (payload.TryGetProperty("itinerary", out _))
+        {
+            row.ItineraryJson = ReadJsonRawProperty(payload, "itinerary", row.ItineraryJson);
+        }
+
+        if (payload.TryGetProperty("ai_pricing", out _))
+        {
+            row.AiPricingJson = ReadJsonRawProperty(payload, "ai_pricing", row.AiPricingJson);
+        }
+
+        if (payload.TryGetProperty("team_ids", out _))
+        {
+            row.TeamIdsJson = ReadJsonRawProperty(payload, "team_ids", row.TeamIdsJson);
+        }
+
+        if (payload.TryGetProperty("production_timeline", out _))
+        {
+            row.ProductionTimelineJson = ReadJsonRawProperty(payload, "production_timeline", row.ProductionTimelineJson);
+        }
+
+        if (TryReadDecimal(payload, "view_count") is { } viewCount)
+        {
+            row.ViewCount = (double)viewCount;
+        }
+
+        row.UpdatedDate = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(MapPodcastCompatRow(row));
+    }
+
+    private static object MapPodcastCompatRow(CompatPodcast row)
+    {
+        return new
+        {
+            id = row.Id,
+            created_by_id = row.CreatedById,
+            description = row.Description,
+            title = row.Title,
+            episode_number = row.EpisodeNumber,
+            subject_matter = row.SubjectMatter,
+            script = row.Script,
+            script_status = row.ScriptStatus,
+            itinerary = DeserializeJsonField(row.ItineraryJson, Array.Empty<object>()),
+            lineup_status = row.LineupStatus,
+            status = row.Status,
+            board_stage = row.BoardStage,
+            is_premium = row.IsPremium,
+            episode_media_uri = row.EpisodeMediaUri,
+            raw_media_uri = row.RawMediaUri,
+            intro_uri = row.IntroUri,
+            outro_uri = row.OutroUri,
+            teaser_text = row.TeaserText,
+            teaser_video_uri = row.TeaserVideoUri,
+            price_monthly = row.PriceMonthly,
+            price_one_time = row.PriceOneTime,
+            ai_pricing = DeserializeJsonField(row.AiPricingJson, new Dictionary<string, object?>()),
+            team_ids = DeserializeJsonField(row.TeamIdsJson, Array.Empty<object>()),
+            production_timeline = DeserializeJsonField(row.ProductionTimelineJson, Array.Empty<object>()),
+            view_count = row.ViewCount,
+            created_date = row.CreatedDate,
+            updated_date = row.UpdatedDate
+        };
+    }
+
+    private async Task EnsureVibeStorageAsync(CancellationToken cancellationToken = default)
+    {
     await _db.Database.ExecuteSqlRawAsync(
         """
         CREATE TABLE IF NOT EXISTS app_data.compat_vibes (
@@ -2045,6 +2548,57 @@ private static string[]? TryReadStringArray(JsonElement body, string dotPath)
     catch
     {
         return null;
+    }
+}
+
+private static string ReadJsonRawProperty(JsonElement body, string propertyName, string fallback)
+{
+    if (!body.TryGetProperty(propertyName, out var value))
+    {
+        return fallback;
+    }
+
+    if (value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+    {
+        return fallback;
+    }
+
+    if (value.ValueKind == JsonValueKind.String)
+    {
+        var raw = value.GetString();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return fallback;
+        }
+
+        try
+        {
+            using var parsed = JsonDocument.Parse(raw);
+            return parsed.RootElement.GetRawText();
+        }
+        catch
+        {
+            return JsonSerializer.Serialize(raw);
+        }
+    }
+
+    return value.GetRawText();
+}
+
+private static object DeserializeJsonField(string? raw, object fallback)
+{
+    if (string.IsNullOrWhiteSpace(raw))
+    {
+        return fallback;
+    }
+
+    try
+    {
+        return JsonSerializer.Deserialize<object>(raw) ?? fallback;
+    }
+    catch
+    {
+        return fallback;
     }
 }
 
