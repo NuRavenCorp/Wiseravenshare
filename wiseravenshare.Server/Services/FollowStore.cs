@@ -61,7 +61,6 @@ public class FollowStore
     // Authentic initial baseline follower counts for all personas across cohorts
     private static readonly Dictionary<string, int> DefaultPersonaTallies = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["marcus_vance"] = 342,
         ["novapulse"] = 518,
         ["seraphinabloom"] = 284,
         ["rook_investigates"] = 672,
@@ -102,7 +101,6 @@ public class FollowStore
     // Authentic initial baseline following counts for all personas across cohorts
     private static readonly Dictionary<string, int> DefaultPersonaFollowing = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["marcus_vance"] = 42,
         ["novapulse"] = 68,
         ["seraphinabloom"] = 35,
         ["rook_investigates"] = 89,
@@ -439,10 +437,10 @@ public class FollowStore
         return true;
     }
 
-    // Canonical 14 Flock creator bot personas for baseline follower onboarding
+    // Canonical 13 Flock creator bot personas for baseline follower onboarding
     private static readonly string[] CoreFlockKeys = new[]
     {
-        "marcus_vance", "novapulse", "seraphinabloom", "cipher_chen",
+        "novapulse", "seraphinabloom", "cipher_chen",
         "elena_investigates", "tariq_quantum", "kitsune_draws", "devante_civic",
         "maya_astronomy", "zane_solarpunk", "aurelia_sound", "kai_zen",
         "sora_writer", "orion_deepsea"

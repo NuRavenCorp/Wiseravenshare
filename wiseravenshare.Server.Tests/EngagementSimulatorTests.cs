@@ -17,7 +17,7 @@ public class EngagementSimulatorTests
 
         // User requested: "I need at least ten more would be better, all with different personality traits"
         Assert.True(personas.Count >= 10, $"Expected at least 10 personas, but found {personas.Count}");
-        Assert.Equal(24, personas.Count);
+        Assert.Equal(23, personas.Count);
 
         // Verify uniqueness of keys, handles, and archetypes
         var keys = personas.Select(p => p.Key).Distinct().ToList();

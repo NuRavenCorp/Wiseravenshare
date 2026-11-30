@@ -67,8 +67,12 @@ public sealed class MediaBlobController : ControllerBase
                 || normalizedKey.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                 || normalizedKey.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
                 || normalizedKey.EndsWith(".gif", StringComparison.OrdinalIgnoreCase));
+        var isPublicFeedMediaPath =
+            normalizedKey.Contains("/media/photos/", StringComparison.OrdinalIgnoreCase)
+            || normalizedKey.Contains("/media/videos/", StringComparison.OrdinalIgnoreCase)
+            || normalizedKey.Contains("/media/audio/", StringComparison.OrdinalIgnoreCase);
 
-        if (!isTrustedSignedRequest && !isPublicAvatarPath)
+        if (!isTrustedSignedRequest && !isPublicAvatarPath && !isPublicFeedMediaPath)
         {
             if (userId == Guid.Empty)
             {

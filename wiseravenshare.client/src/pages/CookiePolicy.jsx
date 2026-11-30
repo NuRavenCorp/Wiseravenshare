@@ -2,7 +2,7 @@ import React from "react";
 import LegalLayout, { LegalSection } from "@/components/legal/LegalLayout";
 
 const EFFECTIVE_DATE = "October 13, 2026";
-const CONTACT_EMAIL = "privacy@wiseravenshare.com";
+const CONTACT_EMAIL = "support@wiseravenshare.com";
 
 export default function CookiePolicy() {
   return (

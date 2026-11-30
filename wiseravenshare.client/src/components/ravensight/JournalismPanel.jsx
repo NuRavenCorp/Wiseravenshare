@@ -3,9 +3,8 @@ import { apiClient } from "@/api/client";
 import {
   Loader2,
   ShieldCheck,
-  Shield,
-  ShieldAlert,
-  AlertTriangle,
+  Eye,
+  XCircle,
   Newspaper,
   TrendingUp,
   MapPin,
@@ -27,35 +26,27 @@ const STATUS_CONFIG = {
     border: "border-green-500/30",
     label: "Verified",
   },
-  unverified: {
-    icon: Shield,
-    color: "text-accent",
-    bg: "bg-accent/10",
-    border: "border-accent/30",
-    label: "Unverified",
+  under_review: {
+    icon: Eye,
+    color: "text-amber-500",
+    bg: "bg-amber-500/10",
+    border: "border-amber-500/30",
+    label: "Under Review",
   },
-  flagged: {
-    icon: ShieldAlert,
+  rejected: {
+    icon: XCircle,
     color: "text-destructive",
     bg: "bg-destructive/10",
     border: "border-destructive/30",
-    label: "Flagged",
-  },
-  challenged: {
-    icon: AlertTriangle,
-    color: "text-orange-500",
-    bg: "bg-orange-500/10",
-    border: "border-orange-500/30",
-    label: "Challenged",
+    label: "Rejected",
   },
 };
 
 const FILTER_TABS = [
   { key: "all", label: "All Reports" },
   { key: "verified", label: "Verified" },
-  { key: "unverified", label: "Unverified" },
-  { key: "flagged", label: "Flagged" },
-  { key: "challenged", label: "Challenged" },
+  { key: "under_review", label: "Under Review" },
+  { key: "rejected", label: "Rejected" },
 ];
 
 function getScoreColor(score) {
@@ -82,15 +73,60 @@ export default function JournalismPanel() {
   const loadPosts = useCallback(async () => {
     setLoading(true);
     try {
-      const query = { post_type: "journalism", status: "published" };
+      const reportQuery = {};
       if (filter !== "all") {
-        query.truth_status = filter;
+        reportQuery.verification_status = filter;
       }
-      const page = await apiClient.entities.Post.filter(query, {
-        sort: "-truth_score",
-        limit: 50,
+      const reportPage = await apiClient.entities.JournalismReport.filter(reportQuery, {
+        sort: "-created_date",
+        limit: 100,
       });
-      setPosts(page.items || []);
+      const reports = reportPage.items || [];
+      if (reports.length === 0) {
+        setPosts([]);
+        return;
+      }
+
+      const postFetches = reports.map(async (report) => {
+        if (!report?.post_id) {
+          return null;
+        }
+
+        try {
+          const post = await apiClient.requestJson(`/api/posts/${encodeURIComponent(report.post_id)}`, { method: "GET" });
+          if (!post || post.isDeleted) {
+            return null;
+          }
+
+          return {
+            ...post,
+            truth_status: report.verification_status || "under_review",
+            truth_score: typeof post.truth_score === "number" ? post.truth_score : report.truth_score,
+            region: report.region || post.region || post.locationName || "",
+            external_source: report.source_url || post.external_source || "",
+          };
+        } catch {
+          return {
+            id: report.id,
+            created_by_id: report.created_by_id,
+            content: [report.headline, report.description].filter(Boolean).join("\n\n"),
+            status: "published",
+            truth_status: report.verification_status || "under_review",
+            truth_score: report.truth_score || 0,
+            region: report.region || "",
+            external_source: report.source_url || "",
+            like_count: 0,
+            comment_count: 0,
+            share_count: 0,
+          };
+        }
+      });
+
+      const resolved = (await Promise.all(postFetches))
+        .filter(Boolean)
+        .sort((a, b) => (b.truth_score || 0) - (a.truth_score || 0));
+
+      setPosts(resolved);
     } finally {
       setLoading(false);
     }
@@ -114,7 +150,7 @@ export default function JournalismPanel() {
             <Newspaper className="w-6 h-6 text-primary" /> Amateur Journalism
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Reports ranked by AI-verified truth score. Find high-integrity
+            Reports ranked by verification and truth score. Find high-integrity
             stories first.
           </p>
         </div>
@@ -169,7 +205,7 @@ export default function JournalismPanel() {
         <div className="space-y-4">
           {posts.map((post, idx) => {
             const statusConfig =
-              STATUS_CONFIG[post.truth_status] || STATUS_CONFIG.unverified;
+              STATUS_CONFIG[post.truth_status] || STATUS_CONFIG.under_review;
             const StatusIcon = statusConfig.icon;
             return (
               <div

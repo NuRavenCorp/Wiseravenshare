@@ -67,6 +67,7 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
 
     public class PostRepository : Repository<Post>, IPostRepository
     {
+        private const string SyntheticSeedMarker = "[TRANSPARENT_AI_SEED]";
         private static readonly ConcurrentDictionary<Guid, Post> InMemoryPosts = new();
         private static readonly ConcurrentDictionary<Guid, Comment> InMemoryComments = new();
         private static readonly object StorageLock = new();
@@ -434,12 +435,18 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
         {
             EnsureStorageLoaded();
             var compiled = predicate.Compile();
-            var memMatches = InMemoryPosts.Values.Where(p => !p.IsDeleted).Where(compiled).ToList();
+            var memMatches = InMemoryPosts.Values
+                .Where(p => !p.IsDeleted)
+                .Where(IsNonSyntheticPost)
+                .Where(compiled)
+                .ToList();
 
             try
             {
                 var dbMatches = await _dbSet
                     .Where(e => !e.IsDeleted)
+                    .Where(e => e.User.Role != UserRole.AIAgent)
+                    .Where(e => e.Content == null || !e.Content.Contains(SyntheticSeedMarker))
                     .Where(predicate)
                     .Include(p => p.User)
                     .ToListAsync();
@@ -496,6 +503,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
                     primaryPosts = await _dbSet
                         .AsNoTracking()
                         .Where(p => !p.IsDeleted && primaryIds.Contains(p.UserId))
+                        .Where(p => p.User.Role != UserRole.AIAgent)
+                        .Where(p => p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
                         .OrderByDescending(p => p.CreatedAt)
                         .Take(pageSize * page)
                         .Include(p => p.User)
@@ -511,6 +520,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
                     partialPosts = await _dbSet
                         .AsNoTracking()
                         .Where(p => !p.IsDeleted && partialIds.Contains(p.UserId))
+                        .Where(p => p.User.Role != UserRole.AIAgent)
+                        .Where(p => p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
                         .OrderByDescending(p => p.CreatedAt)
                         .Take(partialIds.Count * 2)
                         .Include(p => p.User)
@@ -529,6 +540,7 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
 
             var memoryPosts = InMemoryPosts.Values
                 .Where(p => !p.IsDeleted && !blockedSet.Contains(p.UserId))
+                .Where(IsNonSyntheticPost)
                 .Where(p => memoryAllowedIds.Count == 0 || memoryAllowedIds.Contains(p.UserId) || likedAuthorIds.Contains(p.UserId))
                 .ToList();
 
@@ -544,6 +556,7 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
             {
                 merged = InMemoryPosts.Values
                     .Where(p => !p.IsDeleted && !blockedSet.Contains(p.UserId))
+                    .Where(IsNonSyntheticPost)
                     .ToList();
             }
 
@@ -562,6 +575,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
             {
                 fromDb = await _dbSet
                     .Where(p => !p.IsDeleted && p.UserId == userId)
+                    .Where(p => p.User.Role != UserRole.AIAgent)
+                    .Where(p => p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
                     .OrderByDescending(p => p.CreatedAt)
                     .Skip((page - 1) * pageSize)
                     .Take(pageSize)
@@ -571,7 +586,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
             catch { }
 
             var fromMem = InMemoryPosts.Values
-                .Where(p => !p.IsDeleted && p.UserId == userId);
+                .Where(p => !p.IsDeleted && p.UserId == userId)
+                .Where(IsNonSyntheticPost);
 
             return fromDb.Concat(fromMem)
                 .DistinctBy(p => p.Id)
@@ -593,6 +609,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
                 var trending = await _dbSet
                     .AsNoTracking()
                     .Where(p => !p.IsDeleted && p.CreatedAt > cutoff7d)
+                    .Where(p => p.User.Role != UserRole.AIAgent)
+                    .Where(p => p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
                     .OrderByDescending(p =>
                         p.LikesCount * 2 +
                         p.RepostsCount * 3 +
@@ -606,6 +624,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
                 var recent = await _dbSet
                     .AsNoTracking()
                     .Where(p => !p.IsDeleted && p.CreatedAt > cutoff24h && !trendingIds.Contains(p.Id))
+                    .Where(p => p.User.Role != UserRole.AIAgent)
+                    .Where(p => p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
                     .OrderByDescending(p => p.CreatedAt)
                     .Take(Math.Min(safeCount / 2, 20))
                     .Include(p => p.User)
@@ -617,6 +637,7 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
 
             var memTrending = InMemoryPosts.Values
                 .Where(p => !p.IsDeleted)
+                .Where(IsNonSyntheticPost)
                 .OrderByDescending(p =>
                     p.LikesCount * 2 +
                     p.RepostsCount * 3 +
@@ -626,6 +647,7 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
 
             var memRecent = InMemoryPosts.Values
                 .Where(p => !p.IsDeleted)
+                .Where(IsNonSyntheticPost)
                 .OrderByDescending(p => p.CreatedAt)
                 .Take(safeCount);
 
@@ -645,6 +667,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
             {
                 fromDb = await _dbSet
                     .Where(p => !p.IsDeleted && p.ReplyToId == postId)
+                    .Where(p => p.User.Role != UserRole.AIAgent)
+                    .Where(p => p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
                     .OrderBy(p => p.CreatedAt)
                     .Include(p => p.User)
                     .ToListAsync();
@@ -652,7 +676,8 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
             catch { }
 
             var fromMem = InMemoryPosts.Values
-                .Where(p => !p.IsDeleted && p.ReplyToId == postId);
+                .Where(p => !p.IsDeleted && p.ReplyToId == postId)
+                .Where(IsNonSyntheticPost);
 
             return fromDb.Concat(fromMem)
                 .DistinctBy(p => p.Id)
@@ -670,6 +695,17 @@ namespace Wiseravenshare.Server.Infrastructure.Data.Repositories
             catch { }
 
             return InMemoryPosts.Values.Count(p => !p.IsDeleted && p.UserId == userId);
+        }
+
+        private static bool IsNonSyntheticPost(Post post)
+        {
+            if (post.User?.Role == UserRole.AIAgent)
+            {
+                return false;
+            }
+
+            return string.IsNullOrWhiteSpace(post.Content)
+                || !post.Content.Contains(SyntheticSeedMarker, StringComparison.OrdinalIgnoreCase);
         }
 
         public async Task LikePostAsync(Guid postId, Guid userId)

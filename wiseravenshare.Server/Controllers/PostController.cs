@@ -222,39 +222,73 @@ namespace Wiseravenshare.Server.Controllers
             }
 
             var fallbackPosts = (await _postService.GetTrendingPostsAsync(Math.Max(pageSize, 10))).ToList();
-            if (fallbackPosts.Count == 0)
-            {
-                try
-                {
-                    var simulator = HttpContext.RequestServices.GetService<Wiseravenshare.Server.Services.Simulation.EngagementSimulatorService>();
-                    if (simulator != null)
-                    {
-                        await simulator.EnsureInitializedAsync();
-                        fallbackPosts = (await _postService.GetTrendingPostsAsync(Math.Max(pageSize, 10))).ToList();
-                    }
-                }
-                catch { }
-            }
             return Ok(fallbackPosts);
         }
 
         /// <summary>
         /// Get posts by a specific user
         /// </summary>
-        [HttpGet("user/{userId}")]
+        [HttpGet("user/{userIdOrHandle}")]
         [AllowAnonymous]
         [OutputCache(PolicyName = "PublicFeedShort")]
         [ProducesResponseType(typeof(IEnumerable<PostDto>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetUserPosts(Guid userId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        public async Task<IActionResult> GetUserPosts(string userIdOrHandle, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
             try
             {
-                var posts = await _postService.GetUserPostsAsync(userId, page, pageSize);
+                Guid resolvedUserId;
+                if (Guid.TryParse(userIdOrHandle, out var parsedGuid) && parsedGuid != Guid.Empty)
+                {
+                    resolvedUserId = parsedGuid;
+                }
+                else
+                {
+                    var normalized = (userIdOrHandle ?? string.Empty).Trim();
+                    if (normalized.StartsWith("@", StringComparison.Ordinal))
+                    {
+                        normalized = normalized[1..];
+                    }
+
+                    if (string.IsNullOrWhiteSpace(normalized))
+                    {
+                        return Ok(Array.Empty<PostDto>());
+                    }
+
+                    var byUsername = await _userRepository.GetByUsernameAsync(normalized);
+                    if (byUsername is not null && !byUsername.IsDeleted)
+                    {
+                        resolvedUserId = byUsername.Id;
+                    }
+                    else
+                    {
+                        var byEmail = await _userRepository.GetByEmailAsync(normalized);
+                        if (byEmail is not null && !byEmail.IsDeleted)
+                        {
+                            resolvedUserId = byEmail.Id;
+                        }
+                        else
+                        {
+                            var candidates = await _userRepository.SearchUsersAsync(normalized);
+                            resolvedUserId = candidates
+                                .Where(u => !u.IsDeleted)
+                                .Where(u => string.Equals(u.DisplayName, normalized, StringComparison.OrdinalIgnoreCase))
+                                .Select(u => u.Id)
+                                .FirstOrDefault();
+                        }
+                    }
+
+                    if (resolvedUserId == Guid.Empty)
+                    {
+                        return Ok(Array.Empty<PostDto>());
+                    }
+                }
+
+                var posts = await _postService.GetUserPostsAsync(resolvedUserId, page, pageSize);
                 return Ok(posts);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "GetUserPosts failed for user {UserId}", userId);
+                _logger.LogError(ex, "GetUserPosts failed for user identifier {UserIdentifier}", userIdOrHandle);
                 return Ok(Array.Empty<PostDto>());
             }
         }
@@ -472,23 +506,9 @@ namespace Wiseravenshare.Server.Controllers
                     CheckAndTriggerViralNotification(id, totalEngagement, ownerId);
                 }
             }
-            catch { /* best-effort viral notification */ }
+            catch { /* best-effort viral notification */             }
 
             await _cacheInvalidation.InvalidateFeedAsync(HttpContext.RequestAborted);
-
-            // Trigger engager bots if post belongs to a persona ("posts when their posts are commented on", "follows those online")
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    var simulator = HttpContext.RequestServices.GetService<Wiseravenshare.Server.Services.Simulation.EngagementSimulatorService>();
-                    if (simulator != null)
-                    {
-                        await simulator.HandlePostCommentedAsync(id, userId, dto?.Content ?? string.Empty);
-                    }
-                }
-                catch { }
-            });
 
             return Ok(comment);
         }
@@ -623,19 +643,6 @@ namespace Wiseravenshare.Server.Controllers
         public async Task<IActionResult> GetTrending([FromQuery] int count = 10)
         {
             var posts = (await _postService.GetTrendingPostsAsync(count)).ToList();
-            if (posts.Count == 0)
-            {
-                try
-                {
-                    var simulator = HttpContext.RequestServices.GetService<Wiseravenshare.Server.Services.Simulation.EngagementSimulatorService>();
-                    if (simulator != null)
-                    {
-                        await simulator.EnsureInitializedAsync();
-                        posts = (await _postService.GetTrendingPostsAsync(count)).ToList();
-                    }
-                }
-                catch { }
-            }
             return Ok(posts);
         }
 

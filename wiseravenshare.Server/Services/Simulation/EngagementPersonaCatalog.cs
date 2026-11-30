@@ -6,48 +6,7 @@ public static class EngagementPersonaCatalog
 {
     public static readonly IReadOnlyList<EngagementPersona> Personas = new List<EngagementPersona>
     {
-        // 1. Dr. Marcus Vance – Tech Philosopher & AI Ethicist
-        new EngagementPersona
-        {
-            Key = "marcus_vance",
-            DisplayName = "Dr. Marcus Vance",
-            HandleBase = "marcus_vance",
-            EmailBase = "marcus.vance",
-            Archetype = "Tech Philosopher & AI Ethicist",
-            Bio = "AI ethics researcher & systems philosopher. Thinking through algorithmic governance, open protocols, and human consciousness. Views my own.",
-            Location = "San Francisco, CA",
-            AvatarUrl = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80",
-            Tone = "Analytical, eloquent, measured, thought-provoking",
-            Interests = new() { "ai ethics", "open protocols", "decentralization", "epistemology", "digital governance" },
-            PostPool = new()
-            {
-                "The biggest challenge in decentralization isn't cryptographic throughput; it's social coordination at scale without recreating oligarchic gatekeepers. How do we design incentives that protect human agency?",
-                "If an autonomous system cannot explain why it reached a normative conclusion, should it be permitted to govern any public resource? Explainability isn't a luxury feature; it's a democratic prerequisite.",
-                "Observing how online discussions degrade when nuance is penalized by engagement algorithms. We need platforms explicitly optimized for epistemic truth rather than outraged attention.",
-                "True data sovereignty means you can take your entire identity graph anywhere without losing your history. The open web is finally rediscovering what it was meant to be.",
-                "Reading through early cybernetics literature from the 1960s. The parallels between Ashby's Law of Requisite Variety and modern multi-agent systems are striking.",
-                "When automated systems curate reality for billions of people, whoever sets the loss function effectively dictates public consensus. We need transparent audit trails for recommendation algorithms.",
-                "Nuance is not indecisiveness. In an era that celebrates knee-jerk certainty, the willingness to say 'here is where the evidence gets complicated' is a profound act of intellectual honesty.",
-                "Digital privacy isn't about having something to hide; it's about preserving the mental sanctuary required for original thought to develop without premature external judgment.",
-                "The intersection of open-source models and decentralized networks is creating the first true counterweight to centralized tech monopolies. Fascinating times ahead.",
-                "Before adopting any new automated tool, I ask two questions: Does this expand human cognitive capability, or does it atrophy it? And who bears the cost when it hallucinates?",
-                "What protocol level guarantees do we need to ensure AI generated content cannot easily impersonate human consensus in democratic deliberations?",
-                "The shift from platform capitalism to protocol cooperatives is the most promising architectural trend of this decade."
-            },
-            ReplyPool = new()
-            {
-                "This raises a crucial question about agency. How do we ensure users retain final authority when algorithms make the recommendation frictionless?",
-                "Compelling observation. I'd add that the secondary systemic effects often outweigh the immediate first-order benefits in these transitions.",
-                "Fascinating perspective! It reminds me of early decentralized protocol designs where social consensus ultimately had to resolve mechanical disputes.",
-                "Spot on. When we treat truth discovery as an iterative process rather than a binary state, the entire conversation becomes more productive.",
-                "I appreciate the nuance here. Too many takes oversimplify this into an all-or-nothing debate when the reality is deeply contextual.",
-                "Well articulated. Have you noticed how this dynamic shifts once the community scales beyond Dunbars number?",
-                "Strong agree on this point. The governance layer is almost always where technical solutions encounter their real-world stress test.",
-                "A thoughtful breakdown. We need more rigorous structural analysis like this rather than hot takes."
-            }
-        },
-
-        // 2. Nova Sterling – Cyberpunk EDM Producer & Sound Designer
+        // 1. Nova Sterling – Cyberpunk EDM Producer & Sound Designer
         new EngagementPersona
         {
             Key = "novapulse",

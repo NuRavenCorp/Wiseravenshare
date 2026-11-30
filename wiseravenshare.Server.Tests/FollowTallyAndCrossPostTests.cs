@@ -45,11 +45,11 @@ public class FollowTallyAndCrossPostTests : IDisposable
         var services = new ServiceCollection().BuildServiceProvider();
         var store = new FollowStore(_env, services, NullLogger<FollowStore>.Instance);
 
-        var marcusTally = store.GetFollowersCount(Guid.Empty, "marcus_vance");
         var novaTally = store.GetFollowersCount(Guid.Empty, "novapulse");
+        var elenaTally = store.GetFollowersCount(Guid.Empty, "elena_investigates");
 
-        Assert.True(marcusTally > 0, "Marcus Vance should have a positive baseline follower count.");
         Assert.True(novaTally > 0, "Nova Sterling should have a positive baseline follower count.");
+        Assert.True(elenaTally > 0, "Elena Investigates should have a positive baseline follower count.");
     }
 
     [Fact]
@@ -59,26 +59,26 @@ public class FollowTallyAndCrossPostTests : IDisposable
         var store = new FollowStore(_env, services, NullLogger<FollowStore>.Instance);
 
         var userId = Guid.NewGuid();
-        var initialMarcusTally = store.GetFollowersCount(Guid.Empty, "marcus_vance");
+        var initialNovaTally = store.GetFollowersCount(Guid.Empty, "novapulse");
         var initialFollowingCount = store.GetFollowingCount(userId);
 
         Assert.Equal(0, initialFollowingCount);
 
-        // Follow Marcus Vance
-        var ok = store.ToggleFollow(userId, Guid.Empty, "marcus_vance", out var nowFollowing, out var nextFollowers, out var nextFollowing);
+        // Follow Nova Sterling
+        var ok = store.ToggleFollow(userId, Guid.Empty, "novapulse", out var nowFollowing, out var nextFollowers, out var nextFollowing);
         Assert.True(ok);
         Assert.True(nowFollowing);
-        Assert.Equal(initialMarcusTally + 1, nextFollowers);
+        Assert.Equal(initialNovaTally + 1, nextFollowers);
         Assert.Equal(1, nextFollowing);
-        Assert.True(store.IsFollowing(userId, Guid.Empty, "marcus_vance"));
+        Assert.True(store.IsFollowing(userId, Guid.Empty, "novapulse"));
 
-        // Unfollow Marcus Vance
-        var ok2 = store.ToggleFollow(userId, Guid.Empty, "marcus_vance", out var nowFollowing2, out var nextFollowers2, out var nextFollowing2);
+        // Unfollow Nova Sterling
+        var ok2 = store.ToggleFollow(userId, Guid.Empty, "novapulse", out var nowFollowing2, out var nextFollowers2, out var nextFollowing2);
         Assert.True(ok2);
         Assert.False(nowFollowing2);
-        Assert.Equal(initialMarcusTally, nextFollowers2);
+        Assert.Equal(initialNovaTally, nextFollowers2);
         Assert.Equal(0, nextFollowing2);
-        Assert.False(store.IsFollowing(userId, Guid.Empty, "marcus_vance"));
+        Assert.False(store.IsFollowing(userId, Guid.Empty, "novapulse"));
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class FollowTallyAndCrossPostTests : IDisposable
         Assert.True(tally.Personas.ContainsKey("novapulse"));
         Assert.True(tally.Personas["novapulse"].IsFollowing);
         Assert.True(tally.Personas["cipher_chen"].IsFollowing);
-        Assert.False(tally.Personas["marcus_vance"].IsFollowing);
+        Assert.False(tally.Personas["elena_investigates"].IsFollowing);
         Assert.True(tally.TotalFlockFollowers > 1000);
     }
 
@@ -112,11 +112,11 @@ public class FollowTallyAndCrossPostTests : IDisposable
 
         var followed = store.HaveBotsFollowUser(userId);
 
-        Assert.Equal(14, followed);
-        Assert.Equal(14, store.GetFollowersCount(userId));
+        Assert.Equal(13, followed);
+        Assert.Equal(13, store.GetFollowersCount(userId));
 
         var tally = store.GetTally(userId);
-        Assert.Equal(14, tally.FollowersCount);
+        Assert.Equal(13, tally.FollowersCount);
     }
 
     [Fact]
@@ -130,9 +130,9 @@ public class FollowTallyAndCrossPostTests : IDisposable
 
         var total = store.HaveBotsFollowAllUsers(new[] { user1, user2 });
 
-        Assert.Equal(28, total);
-        Assert.Equal(14, store.GetFollowersCount(user1));
-        Assert.Equal(14, store.GetFollowersCount(user2));
+        Assert.Equal(26, total);
+        Assert.Equal(13, store.GetFollowersCount(user1));
+        Assert.Equal(13, store.GetFollowersCount(user2));
     }
 
     [Fact]

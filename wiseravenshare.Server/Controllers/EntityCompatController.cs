@@ -31,6 +31,7 @@ namespace Wiseravenshare.Server.Controllers;
 [Route("api/entities")]
 public sealed partial class EntityCompatController : ControllerBase
 {
+    private const string SyntheticSeedMarker = "[TRANSPARENT_AI_SEED]";
     private readonly AppDbContext _db;
     private readonly LiveStreamStateStore _liveStreamStateStore;
     private readonly IMediaBlobSignatureService _signatureService;
@@ -469,9 +470,15 @@ public sealed partial class EntityCompatController : ControllerBase
         var status = ReadString(body, "query.status");
         var postType = ReadString(body, "query.post_type");
         var externalSource = ReadString(body, "query.external_source");
+        var truthStatus = ReadString(body, "query.truth_status");
+        var truthStatusIn = TryReadStringArray(body, "query.truth_status.$in");
         var sort = ReadString(body, "options.sort");
 
-        var query = _db.Posts.AsNoTracking();
+        var query = _db.Posts
+            .AsNoTracking()
+            .Where(p =>
+                (p.Content == null || !p.Content.Contains(SyntheticSeedMarker))
+                && p.User.Role != UserRole.AIAgent);
 
         if (Guid.TryParse(createdByIdRaw, out var createdById) && createdById != Guid.Empty)
         {
@@ -494,12 +501,33 @@ public sealed partial class EntityCompatController : ControllerBase
         {
             query = query.Where(p => p.Type == parsedType);
         }
+        else if (string.Equals(postType, "journalism", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(p => p.IsTruthDispatch || p.Type == PostType.TruthClaim);
+        }
 
         if (!string.IsNullOrWhiteSpace(externalSource)
             && Guid.TryParse(externalSource, out var repostOfId)
             && repostOfId != Guid.Empty)
         {
             query = query.Where(p => p.RepostOfId == repostOfId);
+        }
+
+        if (truthStatusIn is { Length: > 0 })
+        {
+            var normalizedStatuses = truthStatusIn
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim().ToLowerInvariant())
+                .ToArray();
+            if (normalizedStatuses.Length > 0)
+            {
+                query = query.Where(p => normalizedStatuses.Contains((p.TruthStatus ?? "unverified").ToLower()));
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(truthStatus))
+        {
+            var normalizedStatus = truthStatus.Trim().ToLowerInvariant();
+            query = query.Where(p => (p.TruthStatus ?? "unverified").ToLower() == normalizedStatus);
         }
 
         query = sort switch
@@ -526,10 +554,15 @@ public sealed partial class EntityCompatController : ControllerBase
                 share_count = p.SharesCount,
                 bookmark_count = p.BookmarksCount,
                 view_count = p.ViewsCount,
-                post_type = p.Type.ToString().ToLowerInvariant(),
+                post_type = p.IsTruthDispatch || p.Type == PostType.TruthClaim
+                    ? "journalism"
+                    : p.Type.ToString().ToLowerInvariant(),
                 media_uris = p.MediaUrls,
                 external_source = p.RepostOfId,
-                truth_score = p.TruthScore
+                truth_score = p.TruthScore,
+                truth_status = string.IsNullOrWhiteSpace(p.TruthStatus)
+                    ? "unverified"
+                    : p.TruthStatus!.ToLower()
             })
             .ToListAsync(cancellationToken);
 
@@ -2453,7 +2486,7 @@ private async Task<IActionResult> UpdatePostCompat(string id, JsonElement payloa
     var truthStatus = ReadString(payload, "truth_status");
     if (!string.IsNullOrWhiteSpace(truthStatus))
     {
-        post.TruthCorrection = truthStatus;
+        post.TruthStatus = truthStatus;
     }
 
     post.UpdatedAt = DateTime.UtcNow;
@@ -2476,7 +2509,8 @@ private async Task<IActionResult> UpdatePostCompat(string id, JsonElement payloa
         post_type = post.Type.ToString().ToLowerInvariant(),
         media_uris = post.MediaUrls,
         external_source = post.RepostOfId,
-        truth_score = post.TruthScore
+        truth_score = post.TruthScore,
+        truth_status = string.IsNullOrWhiteSpace(post.TruthStatus) ? "unverified" : post.TruthStatus.ToLowerInvariant()
     });
 }
 

@@ -26,17 +26,6 @@ import {
 // Fallback seed catalog so creators always show even if server is booting
 const DEFAULT_FLOCK_PERSONAS = [
   {
-    key: "marcus_vance",
-    displayName: "Dr. Marcus Vance",
-    username: "marcus_vance",
-    archetype: "Tech Philosopher & AI Ethicist",
-    bio: "AI ethics researcher & systems philosopher. Thinking through algorithmic governance, open protocols, and human consciousness.",
-    avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80",
-    isResting: false,
-    lifetimePosts: 3,
-    lifetimeComments: 2,
-  },
-  {
     key: "novapulse",
     displayName: "Nova Sterling",
     username: "novapulse",

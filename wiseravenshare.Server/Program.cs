@@ -3000,7 +3000,6 @@ if (enableHostedServices)
 {
     builder.Services.AddHostedService<RavensightMediaRetentionCleanupService>();
     builder.Services.AddHostedService<RssFeedIngestBackgroundService>();
-    builder.Services.AddHostedService<SyntheticEngagementCadenceHostedService>();
 }
 
 // RavenCommuniqué — Twilio voice/SMS/WhatsApp + WebRTC call hub
@@ -4225,62 +4224,36 @@ if (requireDatabase && !string.IsNullOrWhiteSpace(defaultConnectionString))
     }
 }
 
-// Bootstrap transparent synthetic personas and kick an initial activity pulse at startup.
 if (requireDatabase && !string.IsNullOrWhiteSpace(defaultConnectionString))
 {
     try
     {
-        var syntheticEnabled = app.Configuration.GetValue("SyntheticEngagement:Enabled", false);
-        var cadenceEnabled = app.Configuration.GetValue("SyntheticEngagement:Cadence:Enabled", true);
-        if (syntheticEnabled && cadenceEnabled)
+        using var cleanupScope = app.Services.CreateScope();
+        var db = cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+        var syntheticAuthorIds = await db.Users
+            .AsNoTracking()
+            .Where(u => !u.IsDeleted && u.Role == Wiseravenshare.Server.Entities.UserRole.AIAgent)
+            .Select(u => u.Id)
+            .ToListAsync();
+
+        if (syntheticAuthorIds.Count > 0)
         {
-            using var syntheticScope = app.Services.CreateScope();
-            var syntheticService = syntheticScope.ServiceProvider.GetRequiredService<SyntheticEngagementService>();
-            var cadenceOptions = syntheticScope.ServiceProvider
-                .GetRequiredService<Microsoft.Extensions.Options.IOptions<SyntheticEngagementCadenceOptions>>()
-                .Value ?? new SyntheticEngagementCadenceOptions();
-
-            var prefix = app.Configuration["SyntheticEngagement:DefaultPrefix"];
-            var emailDomain = app.Configuration["SyntheticEngagement:DefaultEmailDomain"];
-
-            var bootstrapResult = await syntheticService.EnsurePersonasAsync(new SyntheticBootstrapRequest
-            {
-                BotCount = Math.Clamp(cadenceOptions.BootstrapBotCount, 1, 250),
-                Prefix = prefix,
-                EmailDomain = emailDomain
-            }, app.Lifetime.ApplicationStopping);
-
-            var warmupResult = await syntheticService.GenerateActivityAsync(new SyntheticRunRequest
-            {
-                PostsToCreate = Math.Clamp(cadenceOptions.PostsPerCycle, 1, 250),
-                RepliesToCreate = Math.Clamp(cadenceOptions.MinRepliesPerCycle, 0, 250),
-                Prefix = prefix,
-                EmailDomain = emailDomain,
-                Topics = cadenceOptions.Topics
-            }, app.Lifetime.ApplicationStopping);
-
-            app.Logger.LogInformation(
-                "Synthetic engagement startup bootstrap complete. BotsTotal={BotCount} WarmupPosts={Posts} WarmupReplies={Replies}.",
-                bootstrapResult.TotalSyntheticCount,
-                warmupResult.CreatedPosts,
-                warmupResult.CreatedReplies);
+            await db.Posts
+                .Where(p =>
+                    !p.IsDeleted
+                    && (syntheticAuthorIds.Contains(p.UserId)
+                        || (p.Content != null && p.Content.Contains("[TRANSPARENT_AI_SEED]"))))
+                .ExecuteUpdateAsync(updates => updates
+                    .SetProperty(p => p.IsDeleted, true)
+                    .SetProperty(p => p.DeletedAt, now)
+                    .SetProperty(p => p.UpdatedAt, now));
         }
     }
     catch (Exception ex)
     {
-        app.Logger.LogWarning(ex, "Failed to bootstrap synthetic engagement personas on startup.");
+        app.Logger.LogWarning(ex, "Seed AI content cleanup failed during startup.");
     }
-}
-
-// Initialize engagement personas and authentic bots on startup so they are immediately active and visible
-try
-{
-    var simulator = app.Services.GetRequiredService<Wiseravenshare.Server.Services.Simulation.EngagementSimulatorService>();
-    await simulator.EnsureInitializedAsync();
-}
-catch (Exception ex)
-{
-    app.Logger.LogWarning(ex, "Failed to initialize engagement simulator personas on startup.");
 }
 
 app.Run();

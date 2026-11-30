@@ -1160,6 +1160,8 @@ public sealed class FunctionCompatController : ControllerBase
             conversationToUpdate.LastMessageAt = DateTime.UtcNow;
         }
 
+        await _db.SaveChangesAsync();
+
         var sender = await _db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == senderId);
         foreach (var otherParticipantId in participants.Where(x => x != senderId))
         {

@@ -67,7 +67,6 @@ export default function UserPersonalFeedTimeline({
 
   // Featured creator personas for fast 1-click timeline inspection
   const featuredCreators = useMemo(() => [
-    { id: "marcus_vance", name: "Dr. Marcus Vance", handle: "marcus_vance", role: "AI Ethicist" },
     { id: "novapulse", name: "Nova Sterling", handle: "novapulse", role: "EDM Producer" },
     { id: "seraphinabloom", name: "Seraphina Bloom", handle: "seraphinabloom", role: "Permaculture" },
     { id: "elena_quantum", name: "Dr. Elena Rostova", handle: "elena_quantum", role: "Astrobiologist" },

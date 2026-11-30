@@ -7,7 +7,6 @@ using Wiseravenshare.Server.Entities;
 using Wiseravenshare.Server.Hubs;
 using Wiseravenshare.Server.Infrastructure.Data;
 using Wiseravenshare.Server.Services;
-using Wiseravenshare.Server.Services.Simulation;
 
 namespace Wiseravenshare.Server.Controllers;
 
@@ -18,7 +17,6 @@ public class FollowController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly FollowStore _followStore;
-    private readonly EngagementSimulatorService _simulator;
     private readonly IHubContext<SocialHub> _socialHub;
     private readonly INotificationService _notificationService;
     private readonly ILogger<FollowController> _logger;
@@ -26,14 +24,12 @@ public class FollowController : ControllerBase
     public FollowController(
         AppDbContext db,
         FollowStore followStore,
-        EngagementSimulatorService simulator,
         IHubContext<SocialHub> socialHub,
         INotificationService notificationService,
         ILogger<FollowController> logger)
     {
         _db = db;
         _followStore = followStore;
-        _simulator = simulator;
         _socialHub = socialHub;
         _notificationService = notificationService;
         _logger = logger;
@@ -168,33 +164,7 @@ public class FollowController : ControllerBase
             callerId = ResolveOrCreateAnonymousId();
         }
 
-        // Ensure all Flock bots follow the logged-in user or active session
-        if (callerId != Guid.Empty)
-        {
-            _followStore.HaveBotsFollowUser(callerId);
-        }
-
-        await _simulator.EnsureInitializedAsync(ct);
-        var simStatus = _simulator.GetStatus();
-
         var personaList = new List<PersonaFollowTallyDto>();
-        if (simStatus?.Personas != null)
-        {
-            foreach (var p in simStatus.Personas)
-            {
-                _followStore.RegisterPersona(p.Key, p.UserId, p.Username);
-                personaList.Add(new PersonaFollowTallyDto
-                {
-                    Key = p.Key,
-                    UserId = p.UserId,
-                    Username = p.Username,
-                    DisplayName = p.DisplayName,
-                    Archetype = p.Archetype,
-                    AvatarUrl = p.AvatarUrl
-                });
-            }
-        }
-
         var tally = _followStore.GetTally(callerId, personaList);
         return Ok(tally);
     }
