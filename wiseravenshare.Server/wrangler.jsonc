@@ -20,6 +20,17 @@
       "database_id": "fa658542-35be-4db2-a237-e3587fa3a03c"
     }
   ],
+  "vars": {
+    "Authentication__OAuthProviders__Google__ClientId": "996192652235-afardun5qotvn1f4ckqrru5s74nos8re.apps.googleusercontent.com",
+    "Authentication__OAuthProviders__Google__RedirectUri": "https://wiseravenshare.com/api/auth/oauth/google/callback",
+    "Authentication__Users__0__Email": "admin@wiseravenshare.com",
+    "CLOUDFLARE_ACCOUNT_ID": "bd21cb9d2d9da09ed6e8f9337c01c9c9",
+    "META_APP_ID": "2466748267143371",
+    "Persistence__RequireDatabase": "True",
+    "RavenAssistant__Llm__BaseUrl": "https://wise-ravens.com",
+    "STRIPE__PUBLISHABLE__KEY": "pk_live_***",
+    "TIKTOK_APP_ID": "7681658901561133074"
+  },
   "assets": {
     "directory": "wwwroot"
   }
