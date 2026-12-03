@@ -1,1 +1,12 @@
-{}
+{
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  },
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "preview": "wrangler dev"
+  }
+}
