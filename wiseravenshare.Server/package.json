@@ -6,6 +6,8 @@
     "wrangler": "^4.170.0"
   },
   "scripts": {
+    "cloudflare:deploy": "wrangler deploy",
+    "cloudflare:deploy:dry-run": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
     "preview": "wrangler dev"
   }
