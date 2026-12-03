@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Share2,
   Plus,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import JournalismReportForm from "@/components/journalism/JournalismReportForm";
@@ -42,6 +43,15 @@ const STATUS_CONFIG = {
   },
 };
 
+// Normalize legacy status values from the DB to current keys
+function normalizeVerificationStatus(raw) {
+  const v = (raw || "").toLowerCase();
+  if (v === "verified") return "verified";
+  if (v === "rejected") return "rejected";
+  // Legacy: unverified, flagged, challenged, disputed, pending → under_review
+  return "under_review";
+}
+
 const FILTER_TABS = [
   { key: "all", label: "All Reports" },
   { key: "verified", label: "Verified" },
@@ -64,7 +74,7 @@ function getScoreBar(score) {
 }
 
 export default function JournalismPanel() {
-  const [posts, setPosts] = useState([]);
+  const [allPosts, setAllPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
   const [showForm, setShowForm] = useState(false);
@@ -73,34 +83,41 @@ export default function JournalismPanel() {
   const loadPosts = useCallback(async () => {
     setLoading(true);
     try {
-      const reportQuery = {};
-      if (filter !== "all") {
-        reportQuery.verification_status = filter;
-      }
-      const reportPage = await apiClient.entities.JournalismReport.filter(reportQuery, {
+      // Always fetch all reports; filter client-side so tab counts stay correct
+      const reportPage = await apiClient.entities.JournalismReport.filter({}, {
         sort: "-created_date",
         limit: 100,
       });
       const reports = reportPage.items || [];
       if (reports.length === 0) {
-        setPosts([]);
+        setAllPosts([]);
         return;
       }
 
       const postFetches = reports.map(async (report) => {
         if (!report?.post_id) {
-          return null;
+          return {
+            id: report.id,
+            created_by_id: report.created_by_id,
+            content: [report.headline, report.description].filter(Boolean).join("\n\n"),
+            status: "published",
+            truth_status: normalizeVerificationStatus(report.verification_status),
+            truth_score: report.truth_score || 0,
+            region: report.region || "",
+            external_source: report.source_url || "",
+            like_count: 0,
+            comment_count: 0,
+            share_count: 0,
+          };
         }
 
         try {
           const post = await apiClient.requestJson(`/api/posts/${encodeURIComponent(report.post_id)}`, { method: "GET" });
-          if (!post || post.isDeleted) {
-            return null;
-          }
+          if (!post || post.isDeleted) return null;
 
           return {
             ...post,
-            truth_status: report.verification_status || "under_review",
+            truth_status: normalizeVerificationStatus(report.verification_status),
             truth_score: typeof post.truth_score === "number" ? post.truth_score : report.truth_score,
             region: report.region || post.region || post.locationName || "",
             external_source: report.source_url || post.external_source || "",
@@ -111,7 +128,7 @@ export default function JournalismPanel() {
             created_by_id: report.created_by_id,
             content: [report.headline, report.description].filter(Boolean).join("\n\n"),
             status: "published",
-            truth_status: report.verification_status || "under_review",
+            truth_status: normalizeVerificationStatus(report.verification_status),
             truth_score: report.truth_score || 0,
             region: report.region || "",
             external_source: report.source_url || "",
@@ -126,11 +143,21 @@ export default function JournalismPanel() {
         .filter(Boolean)
         .sort((a, b) => (b.truth_score || 0) - (a.truth_score || 0));
 
-      setPosts(resolved);
+      setAllPosts(resolved);
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, []);
+
+  // Derive filtered list and per-tab counts from the full set
+  const counts = {
+    all: allPosts.length,
+    verified: allPosts.filter((p) => p.truth_status === "verified").length,
+    under_review: allPosts.filter((p) => p.truth_status === "under_review").length,
+    rejected: allPosts.filter((p) => p.truth_status === "rejected").length,
+  };
+
+  const posts = filter === "all" ? allPosts : allPosts.filter((p) => p.truth_status === filter);
 
   useEffect(() => {
     loadPosts();
@@ -174,19 +201,30 @@ export default function JournalismPanel() {
         </div>
       )}
 
-      {/* Filter tabs */}
+      {/* Filter tabs with live counts */}
       <div className="flex gap-2 mb-6 overflow-x-auto pb-1">
         {FILTER_TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setFilter(tab.key)}
-            className={`px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors ${
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors ${
               filter === tab.key
                 ? "bg-primary text-primary-foreground"
                 : "bg-card border border-border text-muted-foreground hover:text-foreground"
             }`}
           >
             {tab.label}
+            {!loading && (
+              <span
+                className={`text-xs rounded-full px-1.5 py-0.5 min-w-[1.25rem] text-center leading-none ${
+                  filter === tab.key
+                    ? "bg-primary-foreground/20 text-primary-foreground"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {counts[tab.key] ?? 0}
+              </span>
+            )}
           </button>
         ))}
       </div>

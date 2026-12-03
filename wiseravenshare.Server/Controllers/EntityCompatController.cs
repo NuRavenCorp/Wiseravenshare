@@ -2045,16 +2045,33 @@ private async Task<EntityFilterResponse> FilterJournalismReportsAsync(
     {
         var normalized = statusIn
             .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Select(s => s.Trim())
+            .Select(s => NormalizeJournalismVerificationStatus(s.Trim()))
+            .Distinct()
             .ToArray();
         if (normalized.Length > 0)
         {
-            query = query.Where(x => normalized.Contains(x.VerificationStatus));
+            // Also match legacy synonyms stored in DB
+            var withLegacy = normalized
+                .SelectMany(n => n == "under_review"
+                    ? new[] { "under_review", "unverified", "pending", "flagged", "challenged", "disputed" }
+                    : new[] { n })
+                .Distinct()
+                .ToArray();
+            query = query.Where(x => withLegacy.Contains(x.VerificationStatus));
         }
     }
     else if (!string.IsNullOrWhiteSpace(status))
     {
-        query = query.Where(x => x.VerificationStatus == status);
+        var normalizedStatus = NormalizeJournalismVerificationStatus(status);
+        if (normalizedStatus == "under_review")
+        {
+            var underReviewSet = new[] { "under_review", "unverified", "pending", "flagged", "challenged", "disputed" };
+            query = query.Where(x => underReviewSet.Contains(x.VerificationStatus));
+        }
+        else
+        {
+            query = query.Where(x => x.VerificationStatus == normalizedStatus);
+        }
     }
 
     query = sort switch
@@ -2263,6 +2280,16 @@ private async Task<IActionResult> UpdateJournalismReportCompat(string id, JsonEl
     return Ok(MapJournalismReportRow(refreshed ?? row));
 }
 
+private static string NormalizeJournalismVerificationStatus(string? raw) => raw?.ToLowerInvariant() switch
+{
+    "verified" => "verified",
+    "rejected" => "rejected",
+    // Legacy values → current equivalents
+    "unverified" or "pending" or "under_review" => "under_review",
+    "flagged" or "challenged" or "disputed" => "under_review",
+    _ => "under_review",
+};
+
 private static object MapJournalismReportRow(CompatJournalismReport row)
 {
     return new
@@ -2275,7 +2302,7 @@ private static object MapJournalismReportRow(CompatJournalismReport row)
         region = row.Region,
         image_url = row.ImageUrl,
         source_url = row.SourceUrl,
-        verification_status = row.VerificationStatus,
+        verification_status = NormalizeJournalismVerificationStatus(row.VerificationStatus),
         is_blocked = row.IsBlocked,
         queue_status = row.QueueStatus,
         is_immediately_available = row.IsImmediatelyAvailable,
