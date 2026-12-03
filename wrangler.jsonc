@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wiseravenshare--erver",
+  "main": "wiseravenshare.Server/src/index.ts",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "170af3551d944f80ba3962886b35f2a8"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "D1_DB",
+      "database_name": "wiseravenshare_db",
+      "database_id": "fa658542-35be-4db2-a237-e3587fa3a03c"
+    }
+  ],
+  "assets": {
+    "directory": "wiseravenshare.Server/wwwroot"
+  }
+}
