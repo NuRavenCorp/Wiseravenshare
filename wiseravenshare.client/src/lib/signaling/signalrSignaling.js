@@ -5,7 +5,23 @@ const ACCESS_TOKEN_KEY = "wiseravenshare_access_token";
 const getApiBaseUrl = () => {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (configured) {
-    return configured.replace(/\/$/, "");
+    const trimmed = configured.replace(/\/$/, "");
+    if (typeof window !== "undefined") {
+      try {
+        const configuredUrl = new URL(trimmed);
+        const configuredHost = configuredUrl.hostname.toLowerCase();
+        const currentHost = window.location.hostname.toLowerCase();
+        const unresolvedConfiguredHost = configuredHost === "wiseravenshare.com" || configuredHost.endsWith(".wiseravenshare.com");
+        const runningOnWiseRavens = currentHost === "wise-ravens.com" || currentHost.endsWith(".wise-ravens.com");
+        if (unresolvedConfiguredHost && runningOnWiseRavens) {
+          return "";
+        }
+      } catch {
+        return "";
+      }
+    }
+
+    return trimmed;
   }
 
   if (typeof window !== "undefined" && window.location.port === "5173") {
