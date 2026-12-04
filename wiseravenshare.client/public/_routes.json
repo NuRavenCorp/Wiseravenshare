@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Cloudflare Pages routing rules — keep /api/* off the edge cache",
+  "include": ["/*"],
+  "exclude": ["/api/*"]
+}

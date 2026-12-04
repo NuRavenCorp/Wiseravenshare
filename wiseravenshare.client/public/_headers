@@ -1,0 +1,23 @@
+# Cloudflare Pages _headers
+# Bypass Cloudflare edge cache for all API traffic so auth headers and
+# cookies are always forwarded to the origin (DigitalOcean) untouched.
+
+/api/*
+  Cache-Control: no-store, no-cache, must-revalidate, private
+  Pragma: no-cache
+  Vary: Authorization, Cookie
+
+/api/appointments/*
+  Cache-Control: no-store, no-cache, must-revalidate, private
+  Pragma: no-cache
+  Vary: Authorization, Cookie
+
+# Ensure auth headers are never stripped on API preflight responses
+/api/*
+  Access-Control-Allow-Headers: Authorization, Content-Type, X-Requested-With, Cookie
+
+# SPA routes — allow revalidation but no long-term cache
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

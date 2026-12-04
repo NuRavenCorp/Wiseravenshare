@@ -3606,12 +3606,23 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 app.Use(async (context, next) =>
 {
     var startTimestamp = Stopwatch.GetTimestamp();
+    var isApiRequest = context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase);
 
     context.Response.OnStarting(() =>
     {
         var elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
         context.Response.Headers["Server-Timing"] = $"app;dur={elapsedMs.ToString("0.###", CultureInfo.InvariantCulture)}";
         context.Response.Headers["X-Response-Time-Ms"] = elapsedMs.ToString("0.###", CultureInfo.InvariantCulture);
+
+        // Prevent Cloudflare (and any CDN) from caching API responses —
+        // especially 401s which can get cached and replayed indefinitely.
+        if (isApiRequest && !context.Response.Headers.ContainsKey("Cache-Control"))
+        {
+            context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private";
+            context.Response.Headers["Pragma"] = "no-cache";
+            context.Response.Headers["Vary"] = "Authorization, Cookie";
+        }
+
         return Task.CompletedTask;
     });
 
