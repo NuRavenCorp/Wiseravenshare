@@ -2331,9 +2331,18 @@ var cacheConnection = builder.Configuration["Cache:ConnectionString"];
 var useRedisCache = builder.Configuration.GetValue("Cache:UseRedis", false);
 var enableHostedServices = requireDatabase && !string.IsNullOrWhiteSpace(defaultConnectionString);
 
-if (requireDatabase && string.IsNullOrWhiteSpace(defaultConnectionString))
+if (string.IsNullOrWhiteSpace(defaultConnectionString))
 {
-    throw new InvalidOperationException("Persistence:RequireDatabase is true but no database connection string was configured. Set DATABASE_URL or ConnectionStrings:DefaultConnection.");
+    if (requireDatabase)
+    {
+        // RequireDatabase=true is reserved for local/dev environments where postgres is expected.
+        // In production the Worker/D1 path is primary; log a warning and continue so the server
+        // can still serve requests via the D1 read stores even without a local postgres instance.
+        var noDbLogger = LoggerFactory.Create(b => b.AddConsole()).CreateLogger("Startup");
+        noDbLogger.LogWarning(
+            "Persistence:RequireDatabase is true but no database connection string was configured. " +
+            "The server will start in D1-only mode. Set DATABASE_URL or ConnectionStrings:DefaultConnection to enable local postgres.");
+    }
 }
 
 // â”€â”€ Logging â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -2967,6 +2976,8 @@ builder.Services.AddHttpClient("PythonPostRankerService", client =>
     ConnectTimeout = TimeSpan.FromSeconds(5),
 });
 builder.Services.AddHttpClient<INewsAggregationService, NewsAggregationService>();
+builder.Services.AddScoped<Wiseravenshare.Server.Services.Interfaces.ID1FeedReadStore,
+    Wiseravenshare.Server.Services.D1FeedReadStore>();
 builder.Services.AddHttpClient<IDeepSeekService, DeepSeekService>();
 builder.Services.AddScoped<IEnhancedTruthEngine, EnhancedTruthVerificationEngine>();
 builder.Services.AddScoped<ITwilioService, TwilioService>();
@@ -3389,21 +3400,51 @@ foreach (var mapping in stripePlanMappings)
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    try
-    {
-        Directory.CreateDirectory(configuredBucketsRoot);
-        Directory.CreateDirectory(Path.Combine(configuredBucketsRoot, configuredProjectFolder));
-        app.Logger.LogInformation(
-            "Bucket persistence root registered at {BucketsRoot} for bucket {BucketName} and project {ProjectFolder}.",
-            configuredBucketsRoot,
-            configuredBucketName,
-            configuredProjectFolder);
 
-        await EnsureDatabaseSchemaAsync(dbContext, app.Logger);
-    }
-    catch (Exception ex)
+    // Guard: skip all DB bootstrap when no connection string is configured (D1-only mode).
+    var postgresAvailable = !string.IsNullOrWhiteSpace(defaultConnectionString);
+    if (!postgresAvailable)
     {
-        app.Logger.LogCritical(ex, "Automatic EF schema upgrade failed during startup. The app will continue with the existing schema if available.");
+        app.Logger.LogWarning("No PostgreSQL connection string configured; skipping schema migration and bucket registry bootstrap. Running in D1-only mode.");
+    }
+
+    if (postgresAvailable)
+    {
+        // Additional connectivity check: if postgres is configured but not reachable, skip gracefully.
+        var pgReachable = false;
+        try
+        {
+            using var pingCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+            pgReachable = await dbContext.Database.CanConnectAsync(pingCts.Token);
+        }
+        catch (Exception pingEx)
+        {
+            app.Logger.LogWarning(pingEx, "PostgreSQL connectivity probe failed during startup; schema migration will be skipped.");
+        }
+
+        if (pgReachable)
+        {
+            try
+            {
+                Directory.CreateDirectory(configuredBucketsRoot);
+                Directory.CreateDirectory(Path.Combine(configuredBucketsRoot, configuredProjectFolder));
+                app.Logger.LogInformation(
+                    "Bucket persistence root registered at {BucketsRoot} for bucket {BucketName} and project {ProjectFolder}.",
+                    configuredBucketsRoot,
+                    configuredBucketName,
+                    configuredProjectFolder);
+
+                await EnsureDatabaseSchemaAsync(dbContext, app.Logger);
+            }
+            catch (Exception ex)
+            {
+                app.Logger.LogCritical(ex, "Automatic EF schema upgrade failed during startup. The app will continue with the existing schema if available.");
+            }
+        }
+        else
+        {
+            app.Logger.LogWarning("PostgreSQL is configured but unreachable; skipping schema migration. The server will start in degraded mode with D1 as the primary store.");
+        }
     }
 
     try
@@ -3542,20 +3583,30 @@ using (var scope = app.Services.CreateScope())
         app.Logger.LogWarning(ex, "Failed configuring DigitalOcean Spaces CORS at startup.");
     }
 
-    var userDbPersistenceAvailable = userStore.IsDatabasePersistenceAvailable();
-    var videoDbPersistenceAvailable = await videoLibraryStore.IsDatabasePersistenceAvailableAsync();
-    var userStatus = userStore.GetPersistenceStatus();
+    var userDbPersistenceAvailable = false;
+    var videoDbPersistenceAvailable = false;
+    UserPersistenceStatus? userStatus = null;
+    try
+    {
+        userDbPersistenceAvailable = userStore.IsDatabasePersistenceAvailable();
+        videoDbPersistenceAvailable = await videoLibraryStore.IsDatabasePersistenceAvailableAsync();
+        userStatus = userStore.GetPersistenceStatus();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Persistence status check failed during startup; running in D1-only mode.");
+    }
 
     persistenceDiagnosticsCache.SetSnapshot(new PersistenceDiagnosticsSnapshot
     {
         LastCheckedAtUtc = DateTime.UtcNow,
         Users = new PersistenceDiagnosticsEntry
         {
-            DatabaseConfigured = userStatus.DatabaseConfigured,
-            DatabaseAvailable = userStatus.DatabaseAvailable,
-            RequiresDatabase = userStatus.RequiresDatabase,
-            ActiveTable = userStatus.ActiveTable,
-            LastError = userStatus.LastError,
+            DatabaseConfigured = userStatus?.DatabaseConfigured ?? !string.IsNullOrWhiteSpace(defaultConnectionString),
+            DatabaseAvailable = userStatus?.DatabaseAvailable ?? false,
+            RequiresDatabase = userStatus?.RequiresDatabase ?? requireDatabase,
+            ActiveTable = userStatus?.ActiveTable ?? string.Empty,
+            LastError = userStatus?.LastError ?? string.Empty,
             TimedOut = false
         },
         Videos = new PersistenceDiagnosticsEntry
@@ -3571,9 +3622,9 @@ using (var scope = app.Services.CreateScope())
 
     if (!userDbPersistenceAvailable || !videoDbPersistenceAvailable)
     {
-        app.Logger.LogCritical(
+        app.Logger.LogWarning(
             "Database persistence is unavailable (userStore={UserStoreAvailable}, videoStore={VideoStoreAvailable}). " +
-            "Auth and/or content retention may fall back to non-durable storage until DB grants are fixed.",
+            "Running in D1-only mode; auth and content will use D1/RSS sources until postgres is restored.",
             userDbPersistenceAvailable,
             videoDbPersistenceAvailable);
     }

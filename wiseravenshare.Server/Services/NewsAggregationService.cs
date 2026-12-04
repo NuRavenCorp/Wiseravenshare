@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Wiseravenshare.Server.DTOs.Social;
 using Wiseravenshare.Server.Entities;
+using Wiseravenshare.Server.Services.Interfaces;
 
 namespace Wiseravenshare.Server.Services;
 
@@ -59,19 +60,22 @@ public sealed class NewsAggregationService : INewsAggregationService
     private readonly IConfiguration _configuration;
     private readonly ILogger<NewsAggregationService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ID1FeedReadStore _d1FeedStore;
 
     public NewsAggregationService(
         HttpClient httpClient,
         IRssFeedService rssFeedService,
         IConfiguration configuration,
         ILogger<NewsAggregationService> logger,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        ID1FeedReadStore d1FeedStore)
     {
         _httpClient = httpClient;
         _rssFeedService = rssFeedService;
         _configuration = configuration;
         _logger = logger;
         _scopeFactory = scopeFactory;
+        _d1FeedStore = d1FeedStore;
 
         // Keep each provider call short to avoid request timeout amplification.
         _httpClient.Timeout = TimeSpan.FromSeconds(8);
@@ -156,6 +160,53 @@ public sealed class NewsAggregationService : INewsAggregationService
         foreach (var article in merged)
         {
             article.MarkerKey = CreateDeduplicationKey(article);
+        }
+
+        // ── D1 fallback: if all providers returned 0 live results, serve cached system feed items ──
+        if (merged.Count == 0 && _d1FeedStore.IsConfigured())
+        {
+            try
+            {
+                var d1Items = await _d1FeedStore.GetSystemFeedItemsAsync(normalizedLimit, cancellationToken);
+                if (d1Items.Count > 0)
+                {
+                    _logger.LogInformation("All external news providers returned 0 results; serving {Count} items from D1 cache.", d1Items.Count);
+                    var d1Articles = d1Items.Select(item => new NewsArticle
+                    {
+                        Title = item.Text?.Split('\n', 2)[0] ?? string.Empty,
+                        Description = item.Text?.Contains('\n') == true ? item.Text.Substring(item.Text.IndexOf('\n') + 1).Trim() : null,
+                        Url = item.PermalinkUrl,
+                        ImageUrl = item.MediaUrl,
+                        Source = item.AuthorHandle,
+                        Provider = item.Platform ?? "d1",
+                        PublishedAtUtc = item.CreatedAt,
+                        MarkerKey = item.PermalinkUrl ?? item.ExternalId
+                    }).ToList();
+
+                    return new NewsSearchResponse
+                    {
+                        Query = normalizedQuery,
+                        Language = normalizedLanguage,
+                        FetchedAtUtc = DateTimeOffset.UtcNow,
+                        Articles = d1Articles,
+                        ProviderStatuses = providers
+                            .Select(p => new NewsProviderStatus
+                            {
+                                Provider = p.Provider,
+                                Configured = p.Configured,
+                                Succeeded = p.Succeeded,
+                                ReturnedCount = p.Articles.Count,
+                                Error = p.Error
+                            })
+                            .Append(new NewsProviderStatus { Provider = "d1_cache", Configured = true, Succeeded = true, ReturnedCount = d1Articles.Count })
+                            .ToList()
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "D1 feed fallback failed; returning empty result set.");
+            }
         }
 
         return new NewsSearchResponse
