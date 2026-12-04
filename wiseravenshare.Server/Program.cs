@@ -2311,7 +2311,10 @@ var fallbackClientOrigins = new[]
     "https://cdn.wise-ravens.com",
     "https://wiseravenshare.com",
     "https://www.wiseravenshare.com",
-    "https://nuravencorp.github.io"
+    "https://nuravencorp.github.io",
+    // Cloudflare Pages / Workers / Tunnel origins
+    "https://wiseravenshare.pages.dev",
+    "https://www.wiseravenshare.pages.dev"
 };
 var allowedClientOrigins = configuredClientOrigins
     .Concat(configuredMobileClientOrigins)
@@ -3178,8 +3181,14 @@ builder.Services.AddCors(options =>
         }
         else
         {
-            // Fail-safe: block cross-origin in production if CLIENT_ORIGIN is missing
-            policy.WithOrigins("https://wiseravenshare.com", "https://www.wiseravenshare.com")
+            // Fail-safe: locked to known production origins if CLIENT_ORIGIN env var is unset.
+            policy.WithOrigins(
+                      "https://wiseravenshare.com",
+                      "https://www.wiseravenshare.com",
+                      "https://wiseravenshare.pages.dev",
+                      "https://www.wiseravenshare.pages.dev")
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
                   .AllowCredentials();
         }
     });
