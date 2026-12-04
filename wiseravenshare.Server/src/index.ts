@@ -8,6 +8,7 @@ type Env = {
   HYPERDRIVE?: HyperdriveBinding;
   D1_DB?: D1Database;
   ASSETS?: Fetcher;
+  API_PROXY_ORIGIN?: string;
 };
 
 function isD1Route(url: URL): boolean {
@@ -16,6 +17,29 @@ function isD1Route(url: URL): boolean {
 
 function isHyperdriveRoute(url: URL): boolean {
   return url.pathname === "/api/hyperdrive-test";
+}
+
+function isApiProxyRoute(url: URL): boolean {
+  return url.pathname.startsWith("/api/");
+}
+
+function getApiProxyOrigin(env: Env): string {
+  const configured = (env.API_PROXY_ORIGIN ?? "").trim();
+  return configured || "https://wise-ravens.com";
+}
+
+async function proxyApiRequest(request: Request, url: URL, env: Env): Promise<Response> {
+  const origin = getApiProxyOrigin(env);
+  let upstreamBase: URL;
+  try {
+    upstreamBase = new URL(origin);
+  } catch {
+    return Response.json({ ok: false, error: "API proxy origin is invalid." }, { status: 500 });
+  }
+
+  const upstreamUrl = new URL(url.pathname + url.search, upstreamBase);
+  const upstreamRequest = new Request(upstreamUrl.toString(), request);
+  return fetch(upstreamRequest);
 }
 
 export default {
@@ -85,6 +109,10 @@ export default {
       } finally {
         await client.end();
       }
+    }
+
+    if (isApiProxyRoute(url)) {
+      return proxyApiRequest(request, url, env);
     }
 
     if (env.ASSETS) {

@@ -29,7 +29,8 @@
     "Persistence__RequireDatabase": "True",
     "RavenAssistant__Llm__BaseUrl": "https://wise-ravens.com",
     "STRIPE__PUBLISHABLE__KEY": "pk_live_***",
-    "TIKTOK_APP_ID": "7681658901561133074"
+    "TIKTOK_APP_ID": "7681658901561133074",
+    "API_PROXY_ORIGIN": "https://wise-ravens.com"
   },
   "assets": {
     "directory": "wiseravenshare.Server/wwwroot"
