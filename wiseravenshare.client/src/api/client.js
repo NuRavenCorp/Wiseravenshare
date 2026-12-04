@@ -9,9 +9,28 @@ const getApiBaseUrl = () => {
         const configuredUrl = new URL(trimmed);
         const configuredHost = configuredUrl.hostname.toLowerCase();
         const currentHost = window.location.hostname.toLowerCase();
-        const unresolvedConfiguredHost = configuredHost === "wiseravenshare.com" || configuredHost.endsWith(".wiseravenshare.com");
-        const runningOnWiseRavens = currentHost === "wise-ravens.com" || currentHost.endsWith(".wise-ravens.com");
-        if (unresolvedConfiguredHost && runningOnWiseRavens) {
+
+        // Same-origin: configured host matches browser host — no prefix needed.
+        if (configuredHost === currentHost) {
+          return "";
+        }
+
+        // DO/internal hostnames that are unreachable from the browser — use same-origin.
+        const isInternalHost =
+          configuredHost.endsWith(".ondigitalocean.app") ||
+          configuredHost.endsWith(".digitaloceanspaces.com") ||
+          configuredHost === "localhost" ||
+          configuredHost === "127.0.0.1" ||
+          configuredHost === "0.0.0.0";
+        if (isInternalHost) {
+          return "";
+        }
+
+        // Legacy: wiseravenshare.com configured but running on wise-ravens.com
+        const isCrossProjectRedirect =
+          (configuredHost === "wiseravenshare.com" || configuredHost.endsWith(".wiseravenshare.com")) &&
+          (currentHost === "wise-ravens.com" || currentHost.endsWith(".wise-ravens.com"));
+        if (isCrossProjectRedirect) {
           return "";
         }
       } catch {
