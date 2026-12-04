@@ -189,19 +189,22 @@ export const AuthProvider = ({ children }) => {
       setIsLoadingAuth(false);
       setAuthChecked(true);
     } catch (error) {
-      // apiClient.requestJson already attempts one silent token refresh before
-      // throwing. Only clear the session on a definitive auth rejection (401/403).
-      // Network errors or server unavailability should not log the user out.
-      const isDefinitiveAuthFailure = error?.status === 401 || error?.status === 403;
+      const isDefinitiveAuthFailure =
+        error?.status === 401 ||
+        error?.status === 403 ||
+        error?.message === "Not authenticated.";
+
       if (!isDefinitiveAuthFailure && !treatNetworkErrorAsLogout) {
-        // Transient failure during proactive check — keep the user signed in.
+        // Transient network/server error during proactive refresh — keep the user signed in.
         console.warn('Proactive auth check failed with a non-auth error; keeping session:', error?.message);
         setIsLoadingAuth(false);
         return;
       }
+
       console.error('User auth check failed:', error);
       setIsLoadingAuth(false);
       setIsAuthenticated(false);
+      setUser(null);
       setUserRoles([]);
       setAuthChecked(true);
     }

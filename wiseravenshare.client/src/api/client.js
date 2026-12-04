@@ -815,40 +815,36 @@ export const apiClient = {
     async me() {
       const verifyWithToken = async (token) => requestJson("/api/auth/verify", {
         method: "POST",
-        body: JSON.stringify(token ? { token } : {}),
+        body: JSON.stringify({ token }),
       });
 
       let token = readStoredToken();
-      let data = null;
 
-      if (token) {
-        try {
-          data = await verifyWithToken(token);
-        } catch (error) {
-          if (error?.status === 401 || error?.status === 403) {
-            const refreshed = await refreshAccessToken();
-            if (refreshed) {
-              token = readStoredToken();
-              if (token) {
-                try {
-                  data = await verifyWithToken(token);
-                } catch {
-                  // Fall through to cookie check
-                }
-              }
+      // No token stored — no point hitting the server.
+      if (!token) {
+        throw new Error("Not authenticated.");
+      }
+
+      let data = null;
+      try {
+        data = await verifyWithToken(token);
+      } catch (error) {
+        if (error?.status === 401 || error?.status === 403) {
+          // Access token is expired/invalid — attempt one silent refresh.
+          const refreshed = await refreshAccessToken();
+          if (refreshed) {
+            token = readStoredToken();
+            if (token) {
+              // Throws if still invalid; callers handle that.
+              data = await verifyWithToken(token);
+            } else {
+              throw new Error("Not authenticated.");
             }
           } else {
             throw error;
           }
-        }
-      }
-
-      // If token verification was not successful, check active cookie session
-      if (!data) {
-        try {
-          data = await verifyWithToken(null);
-        } catch (cookieErr) {
-          throw cookieErr;
+        } else {
+          throw error;
         }
       }
 
