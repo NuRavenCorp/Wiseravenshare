@@ -42,6 +42,15 @@ async function proxyApiRequest(request: Request, url: URL, env: Env): Promise<Re
   return fetch(upstreamRequest);
 }
 
+function isSpaNavigationRequest(request: Request): boolean {
+  if (request.method !== "GET") {
+    return false;
+  }
+
+  const accept = request.headers.get("accept") ?? "";
+  return accept.includes("text/html");
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -116,7 +125,13 @@ export default {
     }
 
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetResponse = await env.ASSETS.fetch(request);
+      if (assetResponse.status !== 404 || !isSpaNavigationRequest(request)) {
+        return assetResponse;
+      }
+
+      const indexRequest = new Request(new URL("/index.html", url).toString(), request);
+      return env.ASSETS.fetch(indexRequest);
     }
 
     return new Response("Not Found", { status: 404 });
