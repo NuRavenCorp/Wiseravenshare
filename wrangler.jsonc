@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "wiseravenshare-server",
+  "name": "wiseravenshare",
   "main": "wiseravenshare.Server/src/index.ts",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
@@ -24,15 +24,16 @@
     "Authentication__OAuthProviders__Google__ClientId": "996192652235-afardun5qotvn1f4ckqrru5s74nos8re.apps.googleusercontent.com",
     "Authentication__OAuthProviders__Google__RedirectUri": "https://wiseravenshare.com/api/auth/oauth/google/callback",
     "Authentication__Users__0__Email": "admin@wiseravenshare.com",
+    "CLOUDFARE_API_TOKEN": "a3632e81-8d39-4dfb-84ab-99598cc146f0",
     "CLOUDFLARE_ACCOUNT_ID": "bd21cb9d2d9da09ed6e8f9337c01c9c9",
     "META_APP_ID": "2466748267143371",
     "Persistence__RequireDatabase": "True",
     "RavenAssistant__Llm__BaseUrl": "https://wise-ravens.com",
     "STRIPE__PUBLISHABLE__KEY": "pk_live_***",
     "TIKTOK_APP_ID": "7681658901561133074",
-    "API_PROXY_ORIGIN": "https://wise-ravens.com"
+    "API_PROXY_ORIGIN": "https://api.wiseravenshare.com"
   },
   "assets": {
-    "directory": "wiseravenshare.Server/wwwroot"
+    "directory": "wiseravenshare.client/dist"
   }
 }
