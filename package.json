@@ -9,8 +9,8 @@
     "client:build": "npm --prefix wiseravenshare.client run build",
     "client:lint": "npm --prefix wiseravenshare.client run lint",
     "server:build": "dotnet build .\\wiseravenshare.Server\\Wiseravenshare.Server.csproj",
-    "cloudflare:deploy": "npm --prefix wiseravenshare.client run build && wrangler deploy --config wiseravenshare.Server/wrangler.jsonc",
-    "cloudflare:deploy:dry-run": "npm --prefix wiseravenshare.client run build && wrangler deploy --dry-run --config wiseravenshare.Server/wrangler.jsonc",
+    "cloudflare:deploy": "wrangler deploy --config wiseravenshare.Server/wrangler.jsonc",
+    "cloudflare:deploy:dry-run": "wrangler deploy --dry-run --config wiseravenshare.Server/wrangler.jsonc",
     "docker:dev": "docker compose -f .\\wiseravenshare.Server\\docker-compose.dev.yml up --build",
     "docker:prod": "docker compose -f .\\wiseravenshare.Server\\docker-compose.yml up --build"
   },
