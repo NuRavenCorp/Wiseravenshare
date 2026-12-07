@@ -34,7 +34,7 @@
     "API_PROXY_ORIGIN": "https://api.wiseravenshare.com"
   },
   "assets": {
-    "directory": "../wiseravenshare.client/dist",
+    "directory": "./wwwroot",
     "binding": "ASSETS",
     "run_worker_first": true
   }
