@@ -37,5 +37,8 @@
     "directory": "./wwwroot",
     "binding": "ASSETS",
     "run_worker_first": true
+  },
+  "build": {
+    "command": "npm --prefix wiseravenshare.client run build"
   }
 }

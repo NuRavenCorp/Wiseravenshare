@@ -8,6 +8,8 @@
     "client:dev": "npm --prefix wiseravenshare.client run dev",
     "client:build": "npm --prefix wiseravenshare.client run build",
     "client:lint": "npm --prefix wiseravenshare.client run lint",
+    "precloudflare:deploy": "npm run client:build",
+    "precloudflare:deploy:dry-run": "npm run client:build",
     "server:build": "dotnet build .\\wiseravenshare.Server\\Wiseravenshare.Server.csproj",
     "cloudflare:deploy": "wrangler deploy --config wiseravenshare.Server/wrangler.jsonc",
     "cloudflare:deploy:dry-run": "wrangler deploy --dry-run --config wiseravenshare.Server/wrangler.jsonc",
