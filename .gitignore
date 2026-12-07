@@ -65,3 +65,7 @@ release-artifacts/
 # DigitalOcean temp spec files with secrets
 .do.*.yaml
 .do.*.spec.yaml
+
+# Local secrets — never commit
+.env.txt
+scripts/Start-WiseRavenShare-Api-Prod.ps1
