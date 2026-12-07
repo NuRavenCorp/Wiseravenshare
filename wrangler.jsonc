@@ -4,6 +4,9 @@
   "main": "wiseravenshare.Server/src/index.ts",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
+  "build": {
+    "command": "npm run client:build"
+  },
   "observability": {
     "enabled": true
   },
