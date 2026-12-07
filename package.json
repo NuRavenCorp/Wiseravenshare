@@ -11,8 +11,8 @@
     "precloudflare:deploy": "npm run client:build",
     "precloudflare:deploy:dry-run": "npm run client:build",
     "server:build": "dotnet build .\\wiseravenshare.Server\\Wiseravenshare.Server.csproj",
-    "cloudflare:deploy": "wrangler deploy --config wiseravenshare.Server/wrangler.jsonc",
-    "cloudflare:deploy:dry-run": "wrangler deploy --dry-run --config wiseravenshare.Server/wrangler.jsonc",
+    "cloudflare:deploy": "wrangler deploy",
+    "cloudflare:deploy:dry-run": "wrangler deploy --dry-run",
     "docker:dev": "docker compose -f .\\wiseravenshare.Server\\docker-compose.dev.yml up --build",
     "docker:prod": "docker compose -f .\\wiseravenshare.Server\\docker-compose.yml up --build"
   },

@@ -34,11 +34,8 @@
     "API_PROXY_ORIGIN": "https://api.wiseravenshare.com"
   },
   "assets": {
-    "directory": "./wwwroot",
+    "directory": "../wiseravenshare.client/dist",
     "binding": "ASSETS",
     "run_worker_first": true
-  },
-  "build": {
-    "command": "npm --prefix wiseravenshare.client run build"
   }
 }
