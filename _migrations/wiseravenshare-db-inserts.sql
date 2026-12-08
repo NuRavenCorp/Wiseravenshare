@@ -22357,7 +22357,7 @@ INSERT INTO public."AssistantKnowledge" ("Id", "Title", "Content", "ContentHash"
  "https://www.voter-alliances.com",
  "https://voters-alliance.com",
  "https://www.voters-alliance.com",
- "https://voters-alliance-f3g7c.ondigitalocean.app"
+ "
  ],
  "Auth": {
  "FrontendBaseUrl": "https://voter-alliances.com"
@@ -50061,7 +50061,7 @@ INSERT INTO public."AssistantKnowledge" ("Id", "Title", "Content", "ContentHash"
  "https://www.voter-alliances.com",
  "https://voters-alliance.com",
  "https://www.voters-alliance.com",
- "https://voters-alliance-f3g7c.ondigitalocean.app"
+ "
  ],
  "Auth": {
  "FrontendBaseUrl": "https://voter-alliances.com"

@@ -15,9 +15,8 @@ const getApiBaseUrl = () => {
           return "";
         }
 
-        // DO/internal hostnames that are unreachable from the browser — use same-origin.
+        // Internal/localhost hostnames that are unreachable from the browser — use same-origin.
         const isInternalHost =
-          configuredHost.endsWith(".ondigitalocean.app") ||
           configuredHost.endsWith(".digitaloceanspaces.com") ||
           configuredHost === "localhost" ||
           configuredHost === "127.0.0.1" ||
