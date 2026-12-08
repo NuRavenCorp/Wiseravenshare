@@ -1,7 +1,7 @@
 // Controllers/RavenAssistantController.cs
 // Mirrors the voter-alliance CivicAssistantController pattern:
 // Frontend calls POST /api/raven-assistant/chat on this server,
-// this server forwards to NuRavenCorpLLM POST /v1/generate (stateless, no DB).
+// this server forwards to NuRavenCorpLLM chat-completions endpoint (stateless, no DB).
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -37,7 +37,7 @@ public class RavenAssistantController : ControllerBase
          "http://localhost:5011").TrimEnd('/');
 
     private string ChatPath =>
-        (_configuration["RavenAssistant:Llm:ChatCompletionsPath"] ?? "/v1/generate").Trim();
+        (_configuration["RavenAssistant:Llm:ChatCompletionsPath"] ?? "/v1/chat/completions").Trim();
 
     private string ApiKey =>
         (_configuration["RavenAssistant:Llm:ApiKey"] ??
