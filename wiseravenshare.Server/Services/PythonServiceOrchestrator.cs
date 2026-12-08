@@ -8,6 +8,14 @@ namespace Wiseravenshare.Server.Services;
 /// IHostedService that manages all Python microservices for the lifetime of the
 /// ASP.NET Core application.
 ///
+/// **Windows Note**: This service does not auto-start on Windows due to gunicorn's
+/// Unix-only dependency (fcntl module). On Windows development:
+/// - Disable PythonServices in appsettings.Development.json
+/// - Start Python services manually via WSL using Start-Services.ps1
+/// - See SERVICES_STARTUP.md for instructions
+///
+/// On Linux/Docker production, this orchestrator works as intended.
+///
 /// On startup for each configured service it:
 ///   1. Locates (or creates) an isolated Python venv next to the service folder.
 ///   2. Runs `pip install -r requirements.txt --quiet` inside that venv so
