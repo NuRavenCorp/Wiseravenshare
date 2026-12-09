@@ -59,9 +59,10 @@ if (-not $SkipPythonServices) {
     Start-Job -ScriptBlock $pythonMatrixCmd -Name "python-matrix"
     Write-Host "✓ python-matrix started in background (Job: python-matrix)" -ForegroundColor Green
 
-    Write-Host "Starting NuRavenCorpLLM (port 5011) in WSL..." -ForegroundColor Green
+    Write-Host "Starting NuRavenCorpLLM (port 5011) from G:\\nuravencorpllm..." -ForegroundColor Green
     $llmCmd = {
-        wsl -e bash -c "cd /mnt/g/NuRavenCorpLLM && source .venv311/bin/activate && python serve_openai.py --port 5011 --model-id Qwen/Qwen2.5-0.5B-Instruct 2>&1"
+        cd G:\nuravencorpllm
+        dotnet run --project NuRavenCorpLLM.Server\NuRavenCorpLLM.Server.csproj --urls "http://localhost:5011"
     }
     Start-Job -ScriptBlock $llmCmd -Name "nuravencorpllm"
     Write-Host "✓ NuRavenCorpLLM started in background (Job: nuravencorpllm)" -ForegroundColor Green
@@ -92,9 +93,14 @@ if (-not $SkipPythonServices) {
         } catch { }
         
         try {
-            $llmResponse = curl -s http://localhost:5011/health -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
+            $llmResponse = curl -s http://localhost:5011/api/health -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
             $llmOk = $llmResponse.status -eq "ok"
-        } catch { }
+        } catch {
+            try {
+                $llmResponse = curl -s http://localhost:5011/health -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
+                $llmOk = $llmResponse.status -eq "ok"
+            } catch { }
+        }
         
         try {
             $dotnetResponse = curl -s -w "`n%{http_code}" http://localhost:5242/api/health -ErrorAction SilentlyContinue
@@ -127,7 +133,7 @@ if (-not $SkipPythonServices) {
         Write-Host ""
         Write-Host "⚠ Some services still warming up. You can test manually:" -ForegroundColor Yellow
         Write-Host "  curl http://localhost:8005/health" -ForegroundColor Gray
-        Write-Host "  curl http://localhost:5011/health" -ForegroundColor Gray
+        Write-Host "  curl http://localhost:5011/api/health" -ForegroundColor Gray
         Write-Host "  curl http://localhost:5242/api/health" -ForegroundColor Gray
     }
 }

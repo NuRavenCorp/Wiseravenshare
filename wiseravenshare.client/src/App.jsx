@@ -85,8 +85,11 @@ const AuthenticatedApp = () => {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/admin-access" element={<AdminAccess />} />
       <Route path="/privacy" element={<Privacy />} />
+      <Route path="/Privacy" element={<Navigate to="/privacy" replace />} />
       <Route path="/terms" element={<Terms />} />
+      <Route path="/Terms" element={<Navigate to="/terms" replace />} />
       <Route path="/cookies" element={<CookiePolicy />} />
+      <Route path="/Cookies" element={<Navigate to="/cookies" replace />} />
       <Route path="/join-feed" element={<JoinFeed />} />
       <Route path="/social" element={<SocialHub />} />
       <Route path="/live/:roomId" element={<GoLivePage />} />

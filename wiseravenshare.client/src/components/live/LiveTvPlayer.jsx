@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import * as signalR from "@microsoft/signalr";
 import { Radio, Users, MessageSquare, Maximize, Minimize, ArrowLeft } from "lucide-react";
+import { resolveApiUrl } from "@/api/client";
 
 export default function LiveTvPlayer({ streamId, hlsUrl, title, onExit }) {
   const videoRef = useRef(null);
@@ -61,9 +62,12 @@ export default function LiveTvPlayer({ streamId, hlsUrl, title, onExit }) {
       "";
 
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl("/api/hubs/go-live", { accessTokenFactory: () => token })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.None)
+      .withUrl(resolveApiUrl("/api/hubs/go-live"), {
+        accessTokenFactory: () => token,
+        withCredentials: false,
+      })
+      .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])
+      .configureLogging(signalR.LogLevel.Warning)
       .build();
 
     connection.on("ViewerCount", setViewerCount);

@@ -61,8 +61,9 @@ export function createSignalRSignaling(sessionCode, options = {}) {
   const connection = new signalR.HubConnectionBuilder()
     .withUrl(hubUrl, {
       accessTokenFactory: () => getAccessToken() || "",
+      withCredentials: false,
     })
-    .withAutomaticReconnect()
+    .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])
     .configureLogging(signalR.LogLevel.Warning)
     .build();
 

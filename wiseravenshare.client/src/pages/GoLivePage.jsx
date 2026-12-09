@@ -4,7 +4,7 @@ import Hls from "hls.js";
 import * as signalR from "@microsoft/signalr";
 import Navbar from "@/components/landing/Navbar";
 import { useAuth } from "@/lib/AuthContext";
-import { apiClient } from "@/api/client";
+import { apiClient, resolveApiUrl } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,9 +56,12 @@ function readToken() {
 
 function buildHub(path) {
   return new signalR.HubConnectionBuilder()
-    .withUrl(path, { accessTokenFactory: readToken })
-    .withAutomaticReconnect()
-    .configureLogging(signalR.LogLevel.None)
+    .withUrl(resolveApiUrl(path), {
+      accessTokenFactory: readToken,
+      withCredentials: false,
+    })
+    .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])
+    .configureLogging(signalR.LogLevel.Warning)
     .build();
 }
 

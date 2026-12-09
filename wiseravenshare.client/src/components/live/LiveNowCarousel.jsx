@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import * as signalR from "@microsoft/signalr";
 import { apiClient } from "@/api/client";
+import { resolveApiUrl } from "@/api/client";
 import { Radio, Users, Play, Tv } from "lucide-react";
 
 export default function LiveNowCarousel({ onSelectStream, className = "" }) {
@@ -29,9 +30,12 @@ export default function LiveNowCarousel({ onSelectStream, className = "" }) {
       "";
 
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl("/api/hubs/go-live", { accessTokenFactory: () => token })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.None)
+      .withUrl(resolveApiUrl("/api/hubs/go-live"), {
+        accessTokenFactory: () => token,
+        withCredentials: false,
+      })
+      .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])
+      .configureLogging(signalR.LogLevel.Warning)
       .build();
 
     connection.on("StreamStarted", () => {

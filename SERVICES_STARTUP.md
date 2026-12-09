@@ -31,9 +31,10 @@ dotnet run --urls "http://localhost:5242"
 wsl -e bash -c "cd /mnt/e/NuRavenCorp/wiseravenshare/wiseravenshare.Server/python-matrix && source .venv/bin/activate && uvicorn main:app --host 0.0.0.0 --port 8005"
 ```
 
-**Terminal 3 (NuRavenCorpLLM via WSL):**
+**Terminal 3 (NuRavenCorpLLM from G:\nuravencorpllm):**
 ```powershell
-wsl -e bash -c "cd /mnt/g/NuRavenCorpLLM && source .venv311/bin/activate && python serve_openai.py --port 5011 --model-id Qwen/Qwen2.5-0.5B-Instruct"
+cd G:\nuravencorpllm
+dotnet run --project NuRavenCorpLLM.Server\NuRavenCorpLLM.Server.csproj --urls "http://localhost:5011"
 ```
 
 ---
@@ -57,7 +58,7 @@ After starting, verify all services are running:
 curl http://localhost:8005/health
 
 # NuRavenCorpLLM
-curl http://localhost:5011/health
+curl http://localhost:5011/api/health
 
 # .NET Backend
 curl http://localhost:5242/api/health
@@ -161,4 +162,3 @@ For production on Linux/Docker:
 - Use native Linux Python services
 - Deploy all services as Docker containers or systemd units
 - See `docker-compose.yml` and `Dockerfile` in each service root
-
