@@ -24,17 +24,23 @@
     }
   ],
   "vars": {
+    "API_PROXY_ORIGIN": "https://api.wiseravenshare.com",
     "Authentication__OAuthProviders__Google__ClientId": "996192652235-afardun5qotvn1f4ckqrru5s74nos8re.apps.googleusercontent.com",
     "Authentication__OAuthProviders__Google__RedirectUri": "https://wiseravenshare.com/api/auth/oauth/google/callback",
     "Authentication__Users__0__Email": "admin@wiseravenshare.com",
     "CLOUDFARE_API_TOKEN": "a3632e81-8d39-4dfb-84ab-99598cc146f0",
     "CLOUDFLARE_ACCOUNT_ID": "bd21cb9d2d9da09ed6e8f9337c01c9c9",
+    "Google_Oauth_Client_ID": "UCXf8sFGlQir5K4cl08GBcag\nGoogle_Oauth_Client_ID=\"GOOGLE_OAUTH_CLIENT_ID=996192652235-",
+    "GOOGLE_OAUTH_CLIENT_ID": "996192652235-afardun5qotvn1f4ckqrru5s74nos8re.apps.googleusercontent.com\"",
+    "GOOGLE__OAUTH__CLIENTSECRET": "AIzaSyBJ-RNadmIcAlOF0IXzWths-IXALCvcw0U\nUCXf8sFGlQir5K4cl08GBcag\n",
+    "GOOGLE_OAUTH_CLIENT_SECRET": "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",
     "META_APP_ID": "2466748267143371",
     "Persistence__RequireDatabase": "True",
     "RavenAssistant__Llm__BaseUrl": "https://wise-ravens.com",
     "STRIPE__PUBLISHABLE__KEY": "pk_live_***",
     "TIKTOK_APP_ID": "7681658901561133074",
-    "API_PROXY_ORIGIN": "https://api.wiseravenshare.com"
+    "YouTubeSync__ApiKey": "AIzaSyBJ-RNadmIcAlOF0IXzWths-IXALCvcw0U",
+    "YouTubeSync__ChannelId": "UCXf8sFGlQir5K4cl08GBcag"
   },
   "assets": {
     "directory": "wiseravenshare.client/dist",
