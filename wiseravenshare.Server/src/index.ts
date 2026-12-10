@@ -9,6 +9,7 @@ type Env = {
   D1_DB?: D1Database;
   ASSETS?: Fetcher;
   API_PROXY_ORIGIN?: string;
+  OPENAI_API_KEY?: string;
 };
 
 function isD1Route(url: URL): boolean {
@@ -21,6 +22,10 @@ function isHyperdriveRoute(url: URL): boolean {
 
 function isApiProxyRoute(url: URL): boolean {
   return url.pathname.startsWith("/api/");
+}
+
+function isRavenAssistantChatRoute(request: Request, url: URL): boolean {
+  return request.method.toUpperCase() === "POST" && url.pathname === "/api/raven-assistant/chat";
 }
 
 function getApiProxyOrigin(env: Env): string {
@@ -42,6 +47,118 @@ async function proxyApiRequest(request: Request, url: URL, env: Env): Promise<Re
   return fetch(upstreamRequest);
 }
 
+function looksLikeFallbackAnswer(answer: string): boolean {
+  const normalized = answer.trim().toLowerCase();
+  return (
+    normalized.includes("warming up") ||
+    normalized.includes("could not reach the assistant") ||
+    normalized.includes("didn't get a reply")
+  );
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+async function buildOpenAiFallbackResponse(request: Request, env: Env): Promise<Response | null> {
+  const apiKey = (env.OPENAI_API_KEY ?? "").trim();
+  if (!apiKey) return null;
+
+  let payload: any;
+  try {
+    payload = await request.clone().json();
+  } catch {
+    return null;
+  }
+
+  const userMessage = String(payload?.Message ?? "").trim();
+  if (!userMessage) return null;
+
+  const history = Array.isArray(payload?.History) ? payload.History : [];
+  const messages = [
+    {
+      role: "system",
+      content:
+        "You are RavenChat for WiseRavenShare. Be concise, practical, and creator-focused.",
+    },
+    ...history
+      .filter((h: any) => h && typeof h.Content === "string")
+      .slice(-12)
+      .map((h: any) => ({
+        role: String(h.Role || "user").toLowerCase() === "assistant" ? "assistant" : "user",
+        content: String(h.Content),
+      })),
+    { role: "user", content: userMessage },
+  ];
+
+  const openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages,
+      temperature: 0.3,
+    }),
+  });
+
+  if (!openAiResponse.ok) {
+    return null;
+  }
+
+  const json = (await openAiResponse.json()) as any;
+  const answer = String(json?.choices?.[0]?.message?.content ?? "").trim();
+  if (!answer) return null;
+
+  const conversationId =
+    String(payload?.ConversationId ?? "").trim() ||
+    (typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().replace(/-/g, "")
+      : Date.now().toString(36));
+
+  return jsonResponse({
+    answer,
+    conversationId,
+  });
+}
+
+async function handleRavenAssistantChat(request: Request, url: URL, env: Env): Promise<Response> {
+  const upstream = await proxyApiRequest(request, url, env);
+
+  if (!upstream.ok) {
+    const fallback = await buildOpenAiFallbackResponse(request, env);
+    return fallback ?? upstream;
+  }
+
+  const contentType = upstream.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    return upstream;
+  }
+
+  let data: any;
+  try {
+    data = await upstream.clone().json();
+  } catch {
+    return upstream;
+  }
+
+  const answer = String(data?.answer ?? data?.Answer ?? "").trim();
+  if (!answer || !looksLikeFallbackAnswer(answer)) {
+    return upstream;
+  }
+
+  const fallback = await buildOpenAiFallbackResponse(request, env);
+  return fallback ?? upstream;
+}
+
 function isSpaNavigationRequest(request: Request): boolean {
   if (request.method !== "GET") {
     return false;
@@ -54,6 +171,10 @@ function isSpaNavigationRequest(request: Request): boolean {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (isRavenAssistantChatRoute(request, url)) {
+      return handleRavenAssistantChat(request, url, env);
+    }
 
     if (isD1Route(url)) {
       if (!env.D1_DB) {
