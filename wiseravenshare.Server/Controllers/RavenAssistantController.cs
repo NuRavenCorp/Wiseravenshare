@@ -42,6 +42,7 @@ public class RavenAssistantController : ControllerBase
     private string ApiKey =>
         (_configuration["RavenAssistant:Llm:ApiKey"] ??
          _configuration["NuRavenCorpLlm:AccessToken"] ??
+         _configuration["OPENAI_API_KEY"] ??
          string.Empty).Trim();
 
     private int TimeoutSeconds =>
@@ -181,7 +182,7 @@ public class RavenAssistantController : ControllerBase
 
                 messages.Add(new { role = "user", content = request.Message.Trim() });
 
-                var payload = new { model = "nuravencorpllm", messages, temperature = 0.3 };
+                var payload = new { model = "gpt-4o-mini", messages, temperature = 0.3 };
                 httpResponse = await client.PostAsJsonAsync(endpoint, payload, timeoutCts.Token);
             }
 

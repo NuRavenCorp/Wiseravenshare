@@ -72,7 +72,8 @@ async function buildOpenAiFallbackResponse(request: Request, env: Env): Promise<
 
   let payload: any;
   try {
-    payload = await request.clone().json();
+    // request is already a pre-cloned copy — read it directly
+    payload = await request.json();
   } catch {
     return null;
   }
@@ -131,10 +132,13 @@ async function buildOpenAiFallbackResponse(request: Request, env: Env): Promise<
 }
 
 async function handleRavenAssistantChat(request: Request, url: URL, env: Env): Promise<Response> {
+  // Clone BEFORE the body is consumed by the upstream proxy
+  const requestCloneForFallback = request.clone();
+
   const upstream = await proxyApiRequest(request, url, env);
 
   if (!upstream.ok) {
-    const fallback = await buildOpenAiFallbackResponse(request, env);
+    const fallback = await buildOpenAiFallbackResponse(requestCloneForFallback, env);
     return fallback ?? upstream;
   }
 
@@ -155,7 +159,7 @@ async function handleRavenAssistantChat(request: Request, url: URL, env: Env): P
     return upstream;
   }
 
-  const fallback = await buildOpenAiFallbackResponse(request, env);
+  const fallback = await buildOpenAiFallbackResponse(requestCloneForFallback, env);
   return fallback ?? upstream;
 }
 
