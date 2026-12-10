@@ -2314,7 +2314,13 @@ var fallbackClientOrigins = new[]
     "https://nuravencorp.github.io",
     // Cloudflare Pages / Workers / Tunnel origins
     "https://wiseravenshare.pages.dev",
-    "https://www.wiseravenshare.pages.dev"
+    "https://www.wiseravenshare.pages.dev",
+    // NeuroCentricAI / wiserraven.com cross-site auth
+    "https://wiserraven.com",
+    "https://www.wiserraven.com",
+    "https://neurocentricai-client.pages.dev",
+    "https://wise-ravens.com",
+    "https://www.wise-ravens.com"
 };
 var allowedClientOrigins = configuredClientOrigins
     .Concat(configuredMobileClientOrigins)
@@ -3197,7 +3203,12 @@ builder.Services.AddCors(options =>
                       "https://wiseravenshare.com",
                       "https://www.wiseravenshare.com",
                       "https://wiseravenshare.pages.dev",
-                      "https://www.wiseravenshare.pages.dev")
+                      "https://www.wiseravenshare.pages.dev",
+                      "https://wiserraven.com",
+                      "https://www.wiserraven.com",
+                      "https://neurocentricai-client.pages.dev",
+                      "https://wise-ravens.com",
+                      "https://www.wise-ravens.com")
                   .AllowAnyHeader()
                   .AllowAnyMethod()
                   .AllowCredentials();
