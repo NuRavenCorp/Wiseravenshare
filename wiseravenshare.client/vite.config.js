@@ -23,6 +23,7 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5242',
         changeOrigin: true,
+        ws: true,
       },
       '/uploads': {
         target: 'http://localhost:5242',

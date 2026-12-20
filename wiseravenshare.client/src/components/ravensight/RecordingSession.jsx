@@ -700,6 +700,11 @@ export default function RecordingSession({ podcast, onUpdate }) {
     return nextCode;
   }, [buildStudioSnapshot, liveSessionCode, saveStudioSnapshot]);
 
+  useEffect(() => {
+    if (liveSessionCode) return;
+    ensureLiveSessionCode();
+  }, [liveSessionCode, ensureLiveSessionCode]);
+
   const copyText = useCallback(async (value, key) => {
     if (!value) return;
 

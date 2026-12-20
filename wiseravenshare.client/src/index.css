@@ -167,8 +167,24 @@
     @apply border-border outline-ring/50;
   }
 
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
   body {
     @apply bg-background text-foreground font-body antialiased;
+    background-image:
+      radial-gradient(1200px 600px at 10% -10%, hsl(265 70% 60% / 0.18), transparent 55%),
+      radial-gradient(1000px 480px at 100% 0%, hsl(280 60% 55% / 0.14), transparent 50%),
+      linear-gradient(180deg, hsl(var(--background)), hsl(270 32% 3%));
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.32);
+    color: hsl(var(--foreground));
   }
 }
 
@@ -182,6 +198,12 @@
   .bg-grain {
     background-image: radial-gradient(circle at 20% 20%, hsl(265 70% 60% / 0.08), transparent 45%),
       radial-gradient(circle at 80% 60%, hsl(280 60% 55% / 0.06), transparent 45%);
+  }
+
+  .app-shell {
+    @apply min-h-screen text-foreground;
+    background-image: radial-gradient(circle at 12% 18%, hsl(265 70% 60% / 0.08), transparent 42%),
+      radial-gradient(circle at 85% 4%, hsl(43 80% 64% / 0.05), transparent 38%);
   }
 }
 

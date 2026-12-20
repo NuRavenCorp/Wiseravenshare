@@ -93,6 +93,7 @@ export default function KaraokePlayer({ song, onClose, onSaved, karaokeLines: ka
   const [extractingAi, setExtractingAi] = useState(false);
   const [extractError, setExtractError] = useState("");
   const [dynamicKaraokeLines, setDynamicKaraokeLines] = useState(null);
+  const autoExtractionAttemptedRef = useRef(false);
 
   // karaokeLines: prefer dynamic (from AI extraction), then song-level data, fall back to prop
   const karaokeLines = useMemo(
@@ -222,6 +223,10 @@ export default function KaraokePlayer({ song, onClose, onSaved, karaokeLines: ka
     tryFetchLyrics().finally(() => setFetchingLrc(false));
   }, [song, onSaved]);
 
+  useEffect(() => {
+    autoExtractionAttemptedRef.current = false;
+  }, [song?.id]);
+
   // Extract lyrics via AssemblyAI
   async function extractLyricsWithAi() {
     if (!audioUrl) return;
@@ -301,6 +306,25 @@ export default function KaraokePlayer({ song, onClose, onSaved, karaokeLines: ka
       setExtractingAi(false);
     }
   }
+
+  useEffect(() => {
+    const hasPersistedLyrics = Boolean(String(lrcData ?? song?.lrcContent ?? song?.plainLyrics ?? "").trim());
+    if (hasPersistedLyrics || lines.length > 0) return;
+    if (fetchingLrc || extractingAi) return;
+    if (!audioUrl || autoExtractionAttemptedRef.current) return;
+
+    autoExtractionAttemptedRef.current = true;
+    void extractLyricsWithAi();
+  }, [
+    song?.id,
+    song?.lrcContent,
+    song?.plainLyrics,
+    lrcData,
+    lines.length,
+    fetchingLrc,
+    extractingAi,
+    audioUrl,
+  ]);
 
   // Sync active line/word
   useEffect(() => {

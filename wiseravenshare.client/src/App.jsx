@@ -55,8 +55,8 @@ const AuthenticatedApp = () => {
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin"></div>
+      <div className="fixed inset-0 flex items-center justify-center bg-background/90 backdrop-blur-sm">
+        <div className="w-10 h-10 border-4 border-primary/25 border-t-primary rounded-full animate-spin"></div>
       </div>
     );
   }
@@ -75,52 +75,54 @@ const AuthenticatedApp = () => {
   // Render the main app
   return (
     <MediaExperienceProvider>
-    <PlayerBarSpacer />
-    <Routes>
-      {/* Add your page Route elements here */}
-      <Route path="/" element={<Home />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/reset-password" element={<ResetPassword />} />
-      <Route path="/admin-access" element={<AdminAccess />} />
-      <Route path="/privacy" element={<Privacy />} />
-      <Route path="/Privacy" element={<Navigate to="/privacy" replace />} />
-      <Route path="/terms" element={<Terms />} />
-      <Route path="/Terms" element={<Navigate to="/terms" replace />} />
-      <Route path="/cookies" element={<CookiePolicy />} />
-      <Route path="/Cookies" element={<Navigate to="/cookies" replace />} />
-      <Route path="/join-feed" element={<JoinFeed />} />
-      <Route path="/social" element={<SocialHub />} />
-      <Route path="/live/:roomId" element={<GoLivePage />} />
-      <Route path="/live" element={<Navigate to="/go-live" replace />} />
-      <Route path="/golive" element={<Navigate to="/go-live" replace />} />
-      <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>
-        <Route path="/ai-news" element={<AiNews />} />
-        <Route path="/messages" element={<Messages />} />
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/profile" element={<Navigate to="/dashboard?tab=profile" replace />} />
-        <Route path="/settings" element={<Navigate to="/dashboard?tab=profile" replace />} />
-        <Route path="/media" element={<Media />} />
-        <Route path="/fm-radio" element={<FMRadioPage />} />
-        <Route path="/ravenchat" element={<RavenChat />} />
-        <Route path="/truthseeker" element={<TruthSeeker />} />
-        <Route path="/journalism" element={<JournalismDashboard />} />
-        <Route path="/ravensight" element={<Ravensight />} />
-        <Route path="/podcasts" element={<Podcasts />} />
-        <Route path="/performance" element={<Performance />} />
-        <Route path="/karaoke" element={<KaraokePage />} />
-        <Route path="/library" element={<Library />} />
-        <Route path="/go-live" element={<GoLivePage />} />
-        <Route path="/go-live/:roomId" element={<GoLivePage />} />
-        <Route path="/planner" element={<PlannerPage />} />
-        <Route path="/notifications" element={<NotificationsPage />} />
-        <Route path="/python-features" element={<Navigate to="/" replace />} />
-        <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
-      </Route>
-      <Route path="*" element={<PageNotFound />} />
-    </Routes>
-    <CreatePostButton />
+    <div className="app-shell">
+      <PlayerBarSpacer />
+      <Routes>
+        {/* Add your page Route elements here */}
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/admin-access" element={<AdminAccess />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/Privacy" element={<Navigate to="/privacy" replace />} />
+        <Route path="/terms" element={<Terms />} />
+        <Route path="/Terms" element={<Navigate to="/terms" replace />} />
+        <Route path="/cookies" element={<CookiePolicy />} />
+        <Route path="/Cookies" element={<Navigate to="/cookies" replace />} />
+        <Route path="/join-feed" element={<JoinFeed />} />
+        <Route path="/social" element={<SocialHub />} />
+        <Route path="/live/:roomId" element={<GoLivePage />} />
+        <Route path="/live" element={<Navigate to="/go-live" replace />} />
+        <Route path="/golive" element={<Navigate to="/go-live" replace />} />
+        <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>
+          <Route path="/ai-news" element={<AiNews />} />
+          <Route path="/messages" element={<Messages />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/profile" element={<Navigate to="/dashboard?tab=profile" replace />} />
+          <Route path="/settings" element={<Navigate to="/dashboard?tab=profile" replace />} />
+          <Route path="/media" element={<Media />} />
+          <Route path="/fm-radio" element={<FMRadioPage />} />
+          <Route path="/ravenchat" element={<RavenChat />} />
+          <Route path="/truthseeker" element={<TruthSeeker />} />
+          <Route path="/journalism" element={<JournalismDashboard />} />
+          <Route path="/ravensight" element={<Ravensight />} />
+          <Route path="/podcasts" element={<Podcasts />} />
+          <Route path="/performance" element={<Performance />} />
+          <Route path="/karaoke" element={<KaraokePage />} />
+          <Route path="/library" element={<Library />} />
+          <Route path="/go-live" element={<GoLivePage />} />
+          <Route path="/go-live/:roomId" element={<GoLivePage />} />
+          <Route path="/planner" element={<PlannerPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/python-features" element={<Navigate to="/" replace />} />
+          <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
+        </Route>
+        <Route path="*" element={<PageNotFound />} />
+      </Routes>
+      <CreatePostButton />
+    </div>
     </MediaExperienceProvider>
   );
 };

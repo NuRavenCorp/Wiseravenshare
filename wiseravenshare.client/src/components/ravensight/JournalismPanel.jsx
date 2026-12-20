@@ -14,6 +14,7 @@ import {
   Share2,
   Plus,
   AlertTriangle,
+  Radio,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import JournalismReportForm from "@/components/journalism/JournalismReportForm";
@@ -79,6 +80,8 @@ export default function JournalismPanel() {
   const [filter, setFilter] = useState("all");
   const [showForm, setShowForm] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+  const [actionDrafts, setActionDrafts] = useState({});
+  const [recordingActionFor, setRecordingActionFor] = useState("");
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
@@ -98,6 +101,7 @@ export default function JournalismPanel() {
         if (!report?.post_id) {
           return {
             id: report.id,
+            sourcePostId: null,
             created_by_id: report.created_by_id,
             content: [report.headline, report.description].filter(Boolean).join("\n\n"),
             status: "published",
@@ -117,6 +121,7 @@ export default function JournalismPanel() {
 
           return {
             ...post,
+            sourcePostId: report.post_id,
             truth_status: normalizeVerificationStatus(report.verification_status),
             truth_score: typeof post.truth_score === "number" ? post.truth_score : report.truth_score,
             region: report.region || post.region || post.locationName || "",
@@ -167,6 +172,34 @@ export default function JournalismPanel() {
       }
     });
   }, [loadPosts]);
+
+  const handleRecordAction = useCallback(async (post) => {
+    if (!currentUser) return;
+    const targetPostId = post?.sourcePostId || post?.id;
+    if (!targetPostId) return;
+
+    const raw = String(actionDrafts[targetPostId] || "").trim();
+    if (!raw) return;
+
+    const now = new Date();
+    const timestamp = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const payload = `[News Action ${timestamp}] ${raw}`;
+
+    setRecordingActionFor(String(targetPostId));
+    try {
+      await apiClient.posts.addComment(targetPostId, { content: payload });
+      setAllPosts((prev) =>
+        prev.map((item) =>
+          String(item.id) === String(post.id)
+            ? { ...item, comment_count: Number(item.comment_count || 0) + 1 }
+            : item
+        )
+      );
+      setActionDrafts((prev) => ({ ...prev, [targetPostId]: "" }));
+    } finally {
+      setRecordingActionFor("");
+    }
+  }, [actionDrafts, currentUser]);
 
   return (
     <>
@@ -324,6 +357,42 @@ export default function JournalismPanel() {
                           {post.challenge_count} challenges
                         </span>
                       )}
+                    </div>
+                    <div className="mt-3 rounded-lg border border-border bg-background/40 p-3">
+                      <p className="text-[11px] uppercase tracking-wide text-muted-foreground mb-2 flex items-center gap-1.5">
+                        <Radio className="w-3 h-3" />
+                        Real-time newsroom action log
+                      </p>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <input
+                          type="text"
+                          value={actionDrafts[post.sourcePostId || post.id] || ""}
+                          onChange={(event) =>
+                            setActionDrafts((prev) => ({
+                              ...prev,
+                              [post.sourcePostId || post.id]: event.target.value,
+                            }))
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              handleRecordAction(post);
+                            }
+                          }}
+                          disabled={!currentUser || !post.sourcePostId || recordingActionFor === String(post.sourcePostId || post.id)}
+                          placeholder={!post.sourcePostId ? "Link a source post to record live actions." : "Record real-time action (e.g., source confirmed, quote added)."}
+                          className="flex-1 rounded-md border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => handleRecordAction(post)}
+                          disabled={!currentUser || !post.sourcePostId || recordingActionFor === String(post.sourcePostId || post.id) || !String(actionDrafts[post.sourcePostId || post.id] || "").trim()}
+                        >
+                          {recordingActionFor === String(post.sourcePostId || post.id) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                          Record Action
+                        </Button>
+                      </div>
                     </div>
                     <JournalismReportMedia
                       post={post}

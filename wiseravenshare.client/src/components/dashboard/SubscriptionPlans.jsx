@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { apiClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { Loader2, CheckCircle, Lock, Crown, Sparkles, Rocket, Music, Mic2 } from "lucide-react";
+import { Loader2, CheckCircle, Lock, Crown, Sparkles, Rocket, Music, Mic2, Package } from "lucide-react";
 
 const PLAN_ICONS = {
   rights_basic: Music,
@@ -240,6 +240,23 @@ export default function SubscriptionPlans() {
             </div>
           );
         })}
+      </div>
+
+      <div className="rounded-2xl border border-primary/25 bg-primary/10 p-5 space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0">
+            <Package className="w-5 h-5 text-primary" />
+          </div>
+          <div>
+            <h3 className="font-heading text-lg text-foreground">Creator Gear Add-on</h3>
+            <p className="text-sm text-muted-foreground mt-1">
+              Complete your karaoke offering with portable microphone + speaker bundles for creators and events.
+            </p>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Pair this with any subscription plan for a full performance toolkit.
+        </p>
       </div>
     </div>
   );

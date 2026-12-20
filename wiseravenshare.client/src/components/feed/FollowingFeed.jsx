@@ -4,6 +4,7 @@ import { Heart, MessageCircle, Repeat2, RefreshCw, Loader2, Users } from "lucide
 import { Button } from "@/components/ui/button";
 import { Image } from "@/components/ui/image";
 import { useToast } from "@/components/ui/use-toast";
+import PostComments from "@/components/feed/PostComments";
 
 const timeAgo = (dateStr) => {
   if (!dateStr) return "";
@@ -19,6 +20,8 @@ const timeAgo = (dateStr) => {
 function MiniPostCard({ post, currentUser, onLike }) {
   const [liked, setLiked] = useState(Boolean(post.isLiked ?? post.is_liked));
   const [likeCount, setLikeCount] = useState(post.likesCount ?? post.like_count ?? 0);
+  const [commentCount, setCommentCount] = useState(post.commentsCount ?? post.comment_count ?? 0);
+  const [showComments, setShowComments] = useState(false);
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
 
@@ -45,6 +48,14 @@ function MiniPostCard({ post, currentUser, onLike }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleAuthRequired = () => {
+    toast({
+      title: "Sign in required",
+      description: "Please sign in to comment on posts.",
+      variant: "destructive",
+    });
   };
 
   return (
@@ -83,15 +94,28 @@ function MiniPostCard({ post, currentUser, onLike }) {
           <Heart className={`w-3.5 h-3.5 ${liked ? "fill-red-500 text-red-500" : "text-muted-foreground hover:text-red-400"}`} />
           <span className={liked ? "text-red-500" : "text-muted-foreground"}>{likeCount}</span>
         </button>
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <button
+          type="button"
+          onClick={() => setShowComments((prev) => !prev)}
+          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+        >
           <MessageCircle className="w-3.5 h-3.5" />
-          {post.commentsCount ?? post.comment_count ?? 0}
-        </span>
+          {commentCount}
+        </button>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <Repeat2 className="w-3.5 h-3.5" />
           {post.repostsCount ?? post.repost_count ?? 0}
         </span>
       </div>
+      {showComments && (
+        <PostComments
+          postId={post.id}
+          commentCount={commentCount}
+          currentUser={currentUser}
+          onAuthRequired={handleAuthRequired}
+          onCountChange={setCommentCount}
+        />
+      )}
     </div>
   );
 }
