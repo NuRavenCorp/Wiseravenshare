@@ -1163,9 +1163,10 @@ public sealed class FunctionCompatController : ControllerBase
         await _db.SaveChangesAsync();
 
         var sender = await _db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == senderId);
+        var notifications = new List<Notification>();
         foreach (var otherParticipantId in participants.Where(x => x != senderId))
         {
-            _db.Set<Notification>().Add(new Notification
+            var notification = new Notification
             {
                 UserId = otherParticipantId,
                 ActorId = senderId,
@@ -1174,10 +1175,31 @@ public sealed class FunctionCompatController : ControllerBase
                 Content = $"New message from {(sender?.DisplayName ?? sender?.Email ?? "a collaborator")}",
                 IsRead = false,
                 Metadata = BuildJsonDocument(new { link = "/messages" })
-            });
+            };
+            notifications.Add(notification);
         }
 
-        await _db.SaveChangesAsync();
+        if (notifications.Count > 0)
+        {
+            _db.Set<Notification>().AddRange(notifications);
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                foreach (var notification in notifications)
+                {
+                    _db.Entry(notification).State = EntityState.Detached;
+                }
+
+                _logger.LogWarning(
+                    ex,
+                    "Message {MessageId} was saved, but its notification could not be created.",
+                    message.Id);
+            }
+        }
+
         return Ok(new { message_id = message.Id, conversation_id = conversationId });
     }
 

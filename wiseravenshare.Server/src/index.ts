@@ -20,8 +20,8 @@ function isHyperdriveRoute(url: URL): boolean {
   return url.pathname === "/api/hyperdrive-test";
 }
 
-function isApiProxyRoute(url: URL): boolean {
-  return url.pathname.startsWith("/api/");
+function isUpstreamProxyRoute(url: URL): boolean {
+  return url.pathname.startsWith("/api/") || url.pathname.startsWith("/uploads/");
 }
 
 function isRavenAssistantChatRoute(request: Request, url: URL): boolean {
@@ -245,7 +245,7 @@ export default {
       }
     }
 
-    if (isApiProxyRoute(url)) {
+    if (isUpstreamProxyRoute(url)) {
       return proxyApiRequest(request, url, env);
     }
 

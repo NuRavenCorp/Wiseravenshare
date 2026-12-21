@@ -93,32 +93,25 @@ export default function ChatView({ conversation, currentUserId }) {
     setInput("");
 
     try {
-      // Primary path: SignalR real-time hub.
-      const sent = await sendMessage({ recipientUserId, text: trimmed });
+      await apiClient.requestJson("/api/functions/send-message", {
+        method: "POST",
+        body: JSON.stringify({
+          conversationId: conversation.id,
+          recipientId: recipientUserId,
+          content: trimmed,
+        }),
+      });
 
-      if (!sent) {
-        // REST fallback: use /api/functions/send-message with both recipientId
-        // and conversationId so the endpoint can resolve the conversation.
-        await apiClient.requestJson("/api/functions/send-message", {
-          method: "POST",
-          body: JSON.stringify({
-            conversationId: conversation.id,
-            recipientId: recipientUserId,
-            content: trimmed,
-          }),
-        });
-        // Refresh messages so the server-persisted record replaces the optimistic one.
-        fetchMessages();
+      try {
+        await sendMessage({ recipientUserId, text: trimmed });
+      } catch (error) {
+        console.warn("Message was saved, but real-time delivery failed.", error);
       }
 
-      // Replace optimistic message with confirmed one.
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === optimistic.id ? { ...m, optimistic: false } : m
-        )
-      );
+      await fetchMessages();
     } catch (e) {
       console.error("Send message failed", e);
+      setInput(trimmed);
       // Remove optimistic message on failure so the user knows to retry.
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
     } finally {
