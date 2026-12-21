@@ -504,6 +504,22 @@ const invokeFunction = async (name, payload = {}) => {
       return { data };
     } catch (error) {
       lastError = error;
+      const conversationId = payload.conversationId ?? payload.conversation_id;
+      if (
+        toKebabCase(name) === "send-message" &&
+        conversationId &&
+        error?.status >= 500
+      ) {
+        const created = await requestJson("/api/entities/Message", {
+          method: "POST",
+          body: JSON.stringify({
+            conversation_id: conversationId,
+            content: payload.content ?? payload.message ?? payload.body ?? payload.text,
+            parent_message_id: payload.parentMessageId ?? payload.parent_message_id,
+          }),
+        });
+        return { data: created };
+      }
       if (error?.status !== 404) {
         throw error;
       }

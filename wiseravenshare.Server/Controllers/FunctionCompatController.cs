@@ -1162,42 +1162,36 @@ public sealed class FunctionCompatController : ControllerBase
 
         await _db.SaveChangesAsync();
 
-        var sender = await _db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == senderId);
-        var notifications = new List<Notification>();
-        foreach (var otherParticipantId in participants.Where(x => x != senderId))
+        try
         {
-            var notification = new Notification
-            {
-                UserId = otherParticipantId,
-                ActorId = senderId,
-                MessageId = message.Id,
-                Type = NotificationType.Message,
-                Content = $"New message from {(sender?.DisplayName ?? sender?.Email ?? "a collaborator")}",
-                IsRead = false,
-                Metadata = BuildJsonDocument(new { link = "/messages" })
-            };
-            notifications.Add(notification);
-        }
+            var sender = await _db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == senderId);
+            var notifications = participants
+                .Where(x => x != senderId)
+                .Select(otherParticipantId => new Notification
+                {
+                    UserId = otherParticipantId,
+                    ActorId = senderId,
+                    MessageId = message.Id,
+                    Type = NotificationType.Message,
+                    Content = $"New message from {(sender?.DisplayName ?? sender?.Email ?? "a collaborator")}",
+                    IsRead = false,
+                    Metadata = BuildJsonDocument(new { link = "/messages" })
+                })
+                .ToList();
 
-        if (notifications.Count > 0)
-        {
-            _db.Set<Notification>().AddRange(notifications);
-            try
+            if (notifications.Count > 0)
             {
+                _db.Set<Notification>().AddRange(notifications);
                 await _db.SaveChangesAsync();
             }
-            catch (Exception ex)
-            {
-                foreach (var notification in notifications)
-                {
-                    _db.Entry(notification).State = EntityState.Detached;
-                }
-
-                _logger.LogWarning(
-                    ex,
-                    "Message {MessageId} was saved, but its notification could not be created.",
-                    message.Id);
-            }
+        }
+        catch (Exception ex)
+        {
+            _db.ChangeTracker.Clear();
+            _logger.LogWarning(
+                ex,
+                "Message {MessageId} was saved, but its notifications could not be created.",
+                message.Id);
         }
 
         return Ok(new { message_id = message.Id, conversation_id = conversationId });

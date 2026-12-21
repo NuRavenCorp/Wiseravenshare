@@ -64,8 +64,9 @@ export function useDirectMessage(myUserId, onMessage) {
       if (!disposed) setConnected(false);
     });
 
-    conn
-      .start()
+    const startup = conn.start();
+
+    void startup
       .then(async () => {
         if (disposed) return;
         await conn.invoke("JoinDirectChannel", myUserId);
@@ -80,7 +81,10 @@ export function useDirectMessage(myUserId, onMessage) {
       disposed = true;
       joinedRef.current = false;
       hubRef.current = null;
-      conn.stop();
+      void startup.then(
+        () => conn.stop(),
+        () => undefined,
+      );
     };
   }, [myUserId]);
 

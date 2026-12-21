@@ -93,13 +93,10 @@ export default function ChatView({ conversation, currentUserId }) {
     setInput("");
 
     try {
-      await apiClient.requestJson("/api/functions/send-message", {
-        method: "POST",
-        body: JSON.stringify({
-          conversationId: conversation.id,
-          recipientId: recipientUserId,
-          content: trimmed,
-        }),
+      await apiClient.functions.invoke("SendMessage", {
+        conversationId: conversation.id,
+        recipientId: recipientUserId,
+        content: trimmed,
       });
 
       try {
