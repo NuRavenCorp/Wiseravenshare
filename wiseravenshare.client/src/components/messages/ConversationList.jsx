@@ -17,12 +17,33 @@ export default function ConversationList({ conversations, profiles, currentUserI
     if (!email || !content) return;
     setSending(true);
     setError(null);
+    const previousConversationState = new Map(
+      conversations.map((conversation) => [
+        String(conversation.id),
+        String(conversation.last_message_at || conversation.updated_at || ""),
+      ]),
+    );
     try {
-      const res = await apiClient.functions.invoke("SendMessage", {
-        recipientEmail: email,
-        content: content.trim()
-      });
-      if (res.data?.error) throw new Error(res.data.error);
+      try {
+        const res = await apiClient.messages.send({
+          recipientEmail: email,
+          content: content.trim()
+        });
+        if (res?.error) throw new Error(res.error);
+      } catch (sendError) {
+        if (sendError?.status !== 500) throw sendError;
+
+        const refreshed = await apiClient.entities.Conversation.filter(
+          {},
+          { sort: "-last_message_at", limit: 50 },
+        );
+        const persisted = (refreshed.items || []).some((conversation) => {
+          const signature = String(conversation.last_message_at || conversation.updated_at || "");
+          return previousConversationState.get(String(conversation.id)) !== signature;
+        });
+        if (!persisted) throw sendError;
+      }
+
       setEmail("");
       setContent("");
       setShowNew(false);

@@ -28,6 +28,10 @@ function isRavenAssistantChatRoute(request: Request, url: URL): boolean {
   return request.method.toUpperCase() === "POST" && url.pathname === "/api/raven-assistant/chat";
 }
 
+function isLegacySendMessageRoute(request: Request, url: URL): boolean {
+  return request.method.toUpperCase() === "POST" && url.pathname === "/api/functions/send-message";
+}
+
 function getApiProxyOrigin(env: Env): string {
   const configured = (env.API_PROXY_ORIGIN ?? "").trim();
   return configured || "https://wise-ravens.com";
@@ -45,6 +49,104 @@ async function proxyApiRequest(request: Request, url: URL, env: Env): Promise<Re
   const upstreamUrl = new URL(url.pathname + url.search, upstreamBase);
   const upstreamRequest = new Request(upstreamUrl.toString(), request);
   return fetch(upstreamRequest);
+}
+
+async function readConversationSnapshot(
+  request: Request,
+  env: Env
+): Promise<Map<string, string>> {
+  const origin = getApiProxyOrigin(env);
+  const headers = new Headers({
+    "content-type": "application/json",
+    accept: "application/json",
+  });
+  const authorization = request.headers.get("authorization");
+  const cookie = request.headers.get("cookie");
+  if (authorization) headers.set("authorization", authorization);
+  if (cookie) headers.set("cookie", cookie);
+
+  try {
+    const response = await fetch(new URL("/api/entities/Conversation/filter", origin), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query: {}, options: { sort: "-last_message_at", limit: 50 } }),
+    });
+    if (!response.ok) return new Map();
+
+    const payload = (await response.json()) as { items?: Array<Record<string, unknown>> };
+    return new Map(
+      (payload.items ?? []).map((item) => [
+        String(item.id ?? ""),
+        String(item.last_message_at ?? item.updated_at ?? ""),
+      ])
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+async function handleLegacySendMessage(
+  request: Request,
+  url: URL,
+  env: Env
+): Promise<Response> {
+  const payload = await request.clone().json().catch(() => ({})) as Record<string, unknown>;
+  const startedAt = Date.now() - 5000;
+  const before = await readConversationSnapshot(request, env);
+  const upstream = await proxyApiRequest(request, url, env);
+  if (upstream.status < 500) return upstream;
+
+  const after = await readConversationSnapshot(request, env);
+  const content = String(payload.content ?? payload.message ?? payload.body ?? payload.text ?? "").trim();
+  const candidateIds = [...after.entries()]
+    .filter(([id, signature]) => id && before.get(id) !== signature)
+    .map(([id]) => id);
+
+  if (!content || candidateIds.length === 0) return upstream;
+
+  const origin = getApiProxyOrigin(env);
+  const headers = new Headers({ "content-type": "application/json", accept: "application/json" });
+  const authorization = request.headers.get("authorization");
+  const cookie = request.headers.get("cookie");
+  if (authorization) headers.set("authorization", authorization);
+  if (cookie) headers.set("cookie", cookie);
+
+  for (const conversationId of candidateIds) {
+    try {
+      const response = await fetch(new URL("/api/entities/Message/filter", origin), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          query: { conversation_id: conversationId },
+          options: { sort: "-created_date", limit: 10 },
+        }),
+      });
+      if (!response.ok) continue;
+
+      const payload = (await response.json()) as {
+        items?: Array<{ id?: string; content?: string; conversation_id?: string; created_date?: string }>;
+      };
+      const message = (payload.items ?? []).find((item) => {
+        const createdAt = Date.parse(String(item.created_date ?? ""));
+        return (
+          String(item.content ?? "").trim() === content &&
+          Number.isFinite(createdAt) &&
+          createdAt >= startedAt
+        );
+      });
+      if (message) {
+        return jsonResponse({
+          message_id: message.id,
+          conversation_id: conversationId,
+          recovered: true,
+        });
+      }
+    } catch {
+      // Continue with the other changed conversation candidates.
+    }
+  }
+
+  return upstream;
 }
 
 function looksLikeFallbackAnswer(answer: string): boolean {
@@ -178,6 +280,10 @@ export default {
 
     if (isRavenAssistantChatRoute(request, url)) {
       return handleRavenAssistantChat(request, url, env);
+    }
+
+    if (isLegacySendMessageRoute(request, url)) {
+      return handleLegacySendMessage(request, url, env);
     }
 
     if (isD1Route(url)) {

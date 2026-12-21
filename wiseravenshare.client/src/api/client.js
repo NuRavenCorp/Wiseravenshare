@@ -1611,6 +1611,42 @@ export const apiClient = {
       });
     },
   },
+  messages: {
+    async send(payload) {
+      if (payload.conversationId) {
+        return requestJson("/api/entities/Message", {
+          method: "POST",
+          body: JSON.stringify({
+            conversation_id: payload.conversationId,
+            content: payload.content,
+            parent_message_id: payload.parentMessageId,
+          }),
+        });
+      }
+
+      try {
+        return await requestJson("/api/messages/direct", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      } catch (error) {
+        if (error?.status !== 404 && error?.status !== 405) {
+          throw error;
+        }
+        return (await invokeFunction("SendMessage", payload)).data;
+      }
+    },
+    timeline(conversationId) {
+      return requestJson(`/api/messages/${encodeURIComponent(conversationId)}`, {
+        method: "GET",
+      });
+    },
+    publishThread(messageId) {
+      return requestJson(`/api/messages/${encodeURIComponent(messageId)}/publish-thread`, {
+        method: "POST",
+      });
+    },
+  },
   notifications: {
     list(page = 1, pageSize = 20, type = "") {
       const q = type ? `&type=${encodeURIComponent(type)}` : "";
