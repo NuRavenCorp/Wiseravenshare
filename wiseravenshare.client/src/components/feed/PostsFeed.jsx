@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import { apiClient } from "@/api/client";
+import { useAuth } from "@/lib/AuthContext";
 import { Loader2, Feather, LayoutGrid, Clock, TrendingUp, Users, X, ShieldBan, ShieldCheck } from "lucide-react";
 import PostCard from "./PostCard";
 import PostComposer from "./PostComposer";
@@ -37,6 +38,7 @@ const getAgeHours = (createdDate) => {
 
 export default function PostsFeed() {
   const location = useLocation();
+  const { user: authUser } = useAuth();          // ← always current from context
   const [posts, setPosts] = useState(() => {
     try {
       const cached = localStorage.getItem("wiseravenshare_cached_posts");
@@ -46,7 +48,8 @@ export default function PostsFeed() {
     }
   });
   const [loading, setLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState(null);
+  // Seed from auth context immediately so like/comment don't see null while fetchPosts runs
+  const [currentUser, setCurrentUser] = useState(() => authUser ?? null);
   const [bookmarkMap, setBookmarkMap] = useState({});
   const [blockedIds, setBlockedIds] = useState([]);
   const [blockedUsers, setBlockedUsers] = useState([]);
@@ -73,6 +76,11 @@ export default function PostsFeed() {
       setAuthorFilter(authorParam);
     }
   }, [location.search, authorFilter]);
+
+  // Keep currentUser in sync with global auth context (login / logout / refresh)
+  useEffect(() => {
+    if (authUser) setCurrentUser(authUser);
+  }, [authUser]);
 
   // Listen for global author filter requests from PostCard or Flock Creators
   useEffect(() => {
@@ -279,7 +287,13 @@ export default function PostsFeed() {
     return () => window.removeEventListener("wr_refresh_feed", handleRefresh);
   }, [fetchPosts]);
 
-  const handleAuthRequired = () => apiClient.auth.redirectToLogin(window.location.pathname + window.location.hash);
+  // Only redirect to login if the user is genuinely unauthenticated.
+  // If authUser exists the token may just be stale — don't bounce the user.
+  const handleAuthRequired = () => {
+    if (!authUser) {
+      apiClient.auth.redirectToLogin(window.location.pathname + window.location.hash);
+    }
+  };
 
   const matchesAuthor = (post, filter) => {
     if (!filter) return true;
