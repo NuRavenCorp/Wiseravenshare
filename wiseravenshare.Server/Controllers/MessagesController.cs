@@ -18,6 +18,104 @@ public sealed class MessagesController(
     IPostService postService,
     ILogger<MessagesController> logger) : ControllerBase
 {
+    [HttpGet("conversations")]
+    public async Task<IActionResult> GetConversations(CancellationToken cancellationToken)
+    {
+        var userId = await ResolveSenderIdAsync(cancellationToken);
+        if (userId == Guid.Empty)
+            return Unauthorized(new { message = "Invalid user session." });
+
+        var convIds = await db.ConversationParticipants
+            .AsNoTracking()
+            .Where(p => p.UserId == userId)
+            .Select(p => p.ConversationId)
+            .ToListAsync(cancellationToken);
+
+        var conversations = await db.Conversations
+            .AsNoTracking()
+            .Where(c => convIds.Contains(c.Id))
+            .Include(c => c.Participants).ThenInclude(p => p.User)
+            .OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt)
+            .Take(50)
+            .ToListAsync(cancellationToken);
+
+        // Last message per conversation (single bulk query)
+        var lastMessages = await db.Messages
+            .AsNoTracking()
+            .Where(m => convIds.Contains(m.ConversationId) && !m.IsDeleted)
+            .GroupBy(m => m.ConversationId)
+            .Select(g => g.OrderByDescending(m => m.CreatedAt).First())
+            .ToListAsync(cancellationToken);
+        var lastMsgMap = lastMessages.ToDictionary(m => m.ConversationId);
+
+        // My participant records (for LastReadAt)
+        var myPartMap = conversations
+            .SelectMany(c => c.Participants)
+            .Where(p => p.UserId == userId)
+            .ToDictionary(p => p.ConversationId);
+
+        // All unread message timestamps in bulk
+        var unreadData = await db.Messages
+            .AsNoTracking()
+            .Where(m => convIds.Contains(m.ConversationId) && m.SenderId != userId && !m.IsDeleted)
+            .Select(m => new { m.ConversationId, m.CreatedAt })
+            .ToListAsync(cancellationToken);
+
+        var result = conversations.Select(c =>
+        {
+            var others = c.Participants.Where(p => p.UserId != userId).ToList();
+            lastMsgMap.TryGetValue(c.Id, out var lastMsg);
+            myPartMap.TryGetValue(c.Id, out var myPart);
+            var lastReadAt = myPart?.LastReadAt;
+            var unread = unreadData.Count(m =>
+                m.ConversationId == c.Id &&
+                (lastReadAt == null || m.CreatedAt > lastReadAt));
+
+            return new
+            {
+                id = c.Id,
+                is_group = c.IsGroup,
+                group_name = c.GroupName,
+                last_message_at = c.LastMessageAt ?? c.CreatedAt,
+                other_participants = others.Select(p => new
+                {
+                    user_id = p.UserId,
+                    display_name = p.User?.DisplayName ?? "Unknown",
+                    avatar_url = p.User?.AvatarUrl
+                }),
+                last_message = lastMsg == null ? null : new
+                {
+                    content = lastMsg.Content,
+                    sender_id = lastMsg.SenderId,
+                    created_at = lastMsg.CreatedAt
+                },
+                unread_count = unread
+            };
+        });
+
+        return Ok(new { items = result });
+    }
+
+    [HttpPost("conversations/{conversationId:guid}/read")]
+    public async Task<IActionResult> MarkRead(Guid conversationId, CancellationToken cancellationToken)
+    {
+        var userId = await ResolveSenderIdAsync(cancellationToken);
+        if (userId == Guid.Empty)
+            return Unauthorized(new { message = "Invalid user session." });
+
+        var participant = await db.ConversationParticipants
+            .FirstOrDefaultAsync(
+                p => p.ConversationId == conversationId && p.UserId == userId,
+                cancellationToken);
+
+        if (participant is null)
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Not a participant." });
+
+        participant.LastReadAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok();
+    }
+
     [HttpPost("direct")]
     public async Task<IActionResult> SendDirect(
         [FromBody] SendDirectMessageRequest request,

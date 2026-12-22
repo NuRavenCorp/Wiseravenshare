@@ -8,65 +8,71 @@ import ChatView from "@/components/messages/ChatView";
 export default function Messages() {
   const { user } = useAuth();
   const [conversations, setConversations] = useState([]);
-  const [profiles, setProfiles] = useState({});
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [mobileView, setMobileView] = useState("list"); // "list" | "chat"
 
   const fetchConversations = useCallback(async () => {
     try {
-      const res = await apiClient.entities.Conversation.filter(
-        {},
-        { sort: "-last_message_at", limit: 50 }
-      );
+      const res = await apiClient.messages.conversations();
       setConversations(res.items || []);
     } catch {
+      // fall back to empty — ChatView still usable if conversation already selected
       setConversations([]);
     }
   }, []);
 
   useEffect(() => {
     fetchConversations().finally(() => setLoading(false));
-    const unsub = apiClient.entities.Conversation.subscribe(() => fetchConversations());
-    return unsub;
   }, [fetchConversations]);
 
-  useEffect(() => {
-    if (!user || conversations.length === 0) return;
-    const otherIds = conversations
-      .map((c) => c.participants?.find((id) => id !== user.id))
-      .filter(Boolean);
-    if (otherIds.length === 0) return;
-    apiClient.entities.UserProfile.filter(
-      { created_by_id: { $in: otherIds } },
-      { limit: 50 }
-    ).then((res) => {
-      const map = {};
-      (res.items || []).forEach((p) => {
-        map[p.created_by_id] = p;
-      });
-      setProfiles(map);
-    });
-  }, [user, conversations]);
+  const handleSelect = useCallback(
+    (id) => {
+      setSelectedId(id);
+      setMobileView("chat");
+    },
+    [],
+  );
 
-  const selected = conversations.find((c) => c.id === selectedId);
+  const handleBack = useCallback(() => setMobileView("list"), []);
+
+  const selected = conversations.find((c) => String(c.id) === String(selectedId)) ?? null;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="flex flex-col h-screen overflow-hidden bg-background">
       <Navbar />
-      <main className="max-w-6xl mx-auto px-4 pt-24 pb-8">
-        <h1 className="font-heading text-3xl text-foreground mb-6 text-glow">Messages</h1>
-        <div className="grid md:grid-cols-[300px_1fr] gap-4 h-[calc(100vh-220px)] min-h-[400px]">
+      {/* IM shell — full height below navbar */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* Conversation sidebar */}
+        <div
+          className={`${
+            mobileView === "chat" ? "hidden" : "flex"
+          } md:flex flex-col w-full md:w-80 shrink-0 border-r border-border bg-card`}
+        >
           <ConversationList
             conversations={conversations}
-            profiles={profiles}
             currentUserId={user?.id}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            onSelect={handleSelect}
             loading={loading}
+            onConversationCreated={fetchConversations}
           />
-          <ChatView conversation={selected} currentUserId={user?.id} />
         </div>
-      </main>
+
+        {/* Chat pane */}
+        <div
+          className={`${
+            mobileView === "list" ? "hidden" : "flex"
+          } md:flex flex-1 flex-col overflow-hidden`}
+        >
+          <ChatView
+            conversation={selected}
+            currentUserId={user?.id}
+            onBack={handleBack}
+            onMessageSent={fetchConversations}
+          />
+        </div>
+      </div>
     </div>
   );
 }

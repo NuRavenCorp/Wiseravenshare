@@ -1641,6 +1641,14 @@ export const apiClient = {
         method: "GET",
       });
     },
+    conversations() {
+      return requestJson("/api/messages/conversations", { method: "GET" });
+    },
+    markRead(conversationId) {
+      return requestJson(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, {
+        method: "POST",
+      });
+    },
     publishThread(messageId) {
       return requestJson(`/api/messages/${encodeURIComponent(messageId)}/publish-thread`, {
         method: "POST",
