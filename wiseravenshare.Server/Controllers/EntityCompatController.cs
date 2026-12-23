@@ -186,6 +186,11 @@ public sealed partial class EntityCompatController : ControllerBase
             return await CreateMessageCompat(payload);
         }
 
+        if (string.Equals(entityName, "DirectMessage", StringComparison.OrdinalIgnoreCase))
+        {
+            return await CreateDirectMessageCompat(payload);
+        }
+
         if (string.Equals(entityName, "JamSession", StringComparison.OrdinalIgnoreCase))
         {
             return await CreateJamSessionCompat(payload);
@@ -2402,6 +2407,108 @@ private async Task<IActionResult> CreateMessageCompat(JsonElement payload)
     }
 
     await _db.SaveChangesAsync();
+
+    return Ok(new
+    {
+        id = message.Id,
+        conversation_id = message.ConversationId,
+        content = message.Content,
+        created_by_id = message.SenderId,
+        created_date = message.CreatedAt,
+        updated_at = message.UpdatedAt,
+        parent_message_id = message.ReplyToId
+    });
+}
+
+private async Task<IActionResult> CreateDirectMessageCompat(JsonElement payload)
+{
+    var senderId = User.GetUserId();
+    if (senderId == Guid.Empty)
+    {
+        return Unauthorized(new { message = "Invalid user session." });
+    }
+
+    var content = ReadString(payload, "content");
+    if (string.IsNullOrWhiteSpace(content))
+    {
+        return BadRequest(new { message = "content is required." });
+    }
+    content = content.Trim();
+    if (content.Length > 2000)
+    {
+        return BadRequest(new { message = "Messages cannot exceed 2000 characters." });
+    }
+
+    var recipientId = TryReadGuid(payload, "recipientId")
+        ?? TryReadGuid(payload, "recipient_id");
+
+    if (!recipientId.HasValue)
+    {
+        var recipientEmail = ReadString(payload, "recipientEmail")
+            ?? ReadString(payload, "recipient_email");
+        if (!string.IsNullOrWhiteSpace(recipientEmail))
+        {
+            recipientId = await _db.Users
+                .AsNoTracking()
+                .Where(user => user.Email.ToLower() == recipientEmail.Trim().ToLower())
+                .Select(user => (Guid?)user.Id)
+                .FirstOrDefaultAsync();
+        }
+    }
+
+    if (!recipientId.HasValue || recipientId.Value == Guid.Empty || recipientId.Value == senderId)
+    {
+        return BadRequest(new { message = "A valid recipient is required." });
+    }
+
+    var recipientExists = await _db.Users
+        .AsNoTracking()
+        .AnyAsync(user => user.Id == recipientId.Value);
+    if (!recipientExists)
+    {
+        return NotFound(new { message = "Recipient not found." });
+    }
+
+    var conversation = await _db.Conversations
+        .Include(item => item.Participants)
+        .Where(item => !item.IsGroup
+            && item.Participants.Any(participant => participant.UserId == senderId)
+            && item.Participants.Any(participant => participant.UserId == recipientId.Value))
+        .FirstOrDefaultAsync();
+
+    await using var transaction = await _db.Database.BeginTransactionAsync();
+    if (conversation is null)
+    {
+        conversation = new Conversation
+        {
+            Id = Guid.NewGuid(),
+            IsGroup = false,
+            CreatedBy = senderId,
+            CreatedAt = DateTime.UtcNow,
+            LastMessageAt = DateTime.UtcNow,
+            Participants =
+            {
+                new ConversationParticipant { UserId = senderId, JoinedAt = DateTime.UtcNow },
+                new ConversationParticipant { UserId = recipientId.Value, JoinedAt = DateTime.UtcNow }
+            }
+        };
+        _db.Conversations.Add(conversation);
+        await _db.SaveChangesAsync();
+    }
+
+    var message = new Message
+    {
+        Id = Guid.NewGuid(),
+        ConversationId = conversation.Id,
+        SenderId = senderId,
+        Content = content,
+        Type = MessageType.Text
+    };
+    _db.Messages.Add(message);
+    conversation.LastMessageAt = DateTime.UtcNow;
+    conversation.UpdatedAt = DateTime.UtcNow;
+    await _db.SaveChangesAsync();
+    await transaction.CommitAsync();
 
     return Ok(new
     {

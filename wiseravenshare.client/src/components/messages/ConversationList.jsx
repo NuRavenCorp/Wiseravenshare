@@ -28,6 +28,20 @@ function relativeTime(dateStr) {
 
 function Avatar({ name, avatarUrl, size = 10 }) {
   const cls = `w-${size} h-${size} rounded-full flex items-center justify-center text-xs font-semibold shrink-0`;
+  const [failed, setFailed] = useState(false);
+
+  React.useEffect(() => setFailed(false), [avatarUrl]);
+
+  if (avatarUrl && !failed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className={`${cls} object-cover`}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
   if (avatarUrl) {
     return <img src={avatarUrl} alt={name} className={`${cls} object-cover`} />;
   }

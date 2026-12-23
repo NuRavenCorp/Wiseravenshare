@@ -1625,7 +1625,7 @@ export const apiClient = {
       }
 
       try {
-        return await requestJson("/api/messages/direct", {
+        return await requestJson("/api/entities/DirectMessage", {
           method: "POST",
           body: JSON.stringify(payload),
         });
@@ -1633,7 +1633,10 @@ export const apiClient = {
         if (error?.status !== 404 && error?.status !== 405) {
           throw error;
         }
-        return (await invokeFunction("SendMessage", payload)).data;
+        return await requestJson("/api/messages/direct", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
       }
     },
     timeline(conversationId) {

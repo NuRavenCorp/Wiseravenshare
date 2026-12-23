@@ -11,10 +11,14 @@ namespace Wiseravenshare.Server.Controllers;
 public sealed class EngagementBotsController : ControllerBase
 {
     private readonly EngagementSimulatorService _simulator;
+    private readonly ILogger<EngagementBotsController> _logger;
 
-    public EngagementBotsController(EngagementSimulatorService simulator)
+    public EngagementBotsController(
+        EngagementSimulatorService simulator,
+        ILogger<EngagementBotsController> logger)
     {
         _simulator = simulator;
+        _logger = logger;
     }
 
     /// <summary>
@@ -35,14 +39,24 @@ public sealed class EngagementBotsController : ControllerBase
     [HttpPost("trigger")]
     public async Task<IActionResult> TriggerTick(CancellationToken ct)
     {
-        var actionsCount = await _simulator.RunCadenceTickAsync(ct);
-        var status = _simulator.GetStatus();
-        return Ok(new
+        try
         {
-            success = true,
-            actionsPerformed = actionsCount,
-            status
-        });
+            var actionsCount = await _simulator.RunCadenceTickAsync(ct);
+            var status = _simulator.GetStatus();
+            return Ok(new
+            {
+                success = true,
+                actionsPerformed = actionsCount,
+                status
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to run the engagement bot cadence tick.");
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                new { success = false, message = "The bot cadence service is temporarily unavailable." });
+        }
     }
 
     /// <summary>

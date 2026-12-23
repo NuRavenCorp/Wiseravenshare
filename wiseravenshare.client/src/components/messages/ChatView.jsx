@@ -33,8 +33,19 @@ function getInitials(name) {
 
 function Avatar({ name, avatarUrl, size = 8 }) {
   const cls = `w-${size} h-${size} rounded-full flex items-center justify-center text-xs font-semibold shrink-0`;
-  if (avatarUrl) {
-    return <img src={avatarUrl} alt={name} className={`${cls} object-cover`} />;
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => setFailed(false), [avatarUrl]);
+
+  if (avatarUrl && !failed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className={`${cls} object-cover`}
+        onError={() => setFailed(true)}
+      />
+    );
   }
   const colours = [
     "bg-purple-500/80 text-white",
