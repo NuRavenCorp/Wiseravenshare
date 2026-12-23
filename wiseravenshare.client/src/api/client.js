@@ -29,7 +29,7 @@ const getApiBaseUrl = () => {
         const isCrossProjectRedirect =
           (configuredHost === "wiseravenshare.com" || configuredHost.endsWith(".wiseravenshare.com")) &&
           (currentHost === "wise-ravens.com" || currentHost.endsWith(".wise-ravens.com"));
-        if (isCrossProjectRedirect) {
+        if (isCrossProjectRedirect && configuredHost !== "api.wiseravenshare.com") {
           return "";
         }
       } catch {
