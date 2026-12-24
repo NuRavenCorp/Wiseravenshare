@@ -286,7 +286,7 @@ async function proxyApiRequest(request: Request, url: URL, env: Env): Promise<Re
     );
   }
 
-  const upstreamUrl = new URL(url.pathname + url.search, upstreamBase);
+  const upstreamUrl = new URL(url.pathname + url.search, origin);
   const upstreamRequest = new Request(upstreamUrl.toString(), request);
   return fetch(upstreamRequest);
 }
