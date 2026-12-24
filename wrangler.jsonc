@@ -1,9 +1,17 @@
 {
+  // DOMAIN LOCK:
+  // - wiseravenshare.com, www.wiseravenshare.com, and api.wiseravenshare.com are WiseRavenShare Worker domains.
+  // - wise-ravens.com and www.wise-ravens.com remain locked for Neurocentric AI / NuRavenCorpLLM.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "wiseravenshare",
   "main": "wiseravenshare.Server/src/index.ts",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "api.wiseravenshare.com/*", "zone_name": "wiseravenshare.com" }
+  ],
   "build": {
     "command": "npm run client:build"
   },
