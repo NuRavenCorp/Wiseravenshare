@@ -274,17 +274,16 @@ function isLegacySendMessageRoute(request: Request, url: URL): boolean {
 }
 
 function getApiProxyOrigin(env: Env): string {
-  const configured = (env.API_PROXY_ORIGIN ?? "").trim();
-  return configured || "https://wise-ravens.com";
+  return (env.API_PROXY_ORIGIN ?? "").trim();
 }
 
 async function proxyApiRequest(request: Request, url: URL, env: Env): Promise<Response> {
   const origin = getApiProxyOrigin(env);
-  let upstreamBase: URL;
-  try {
-    upstreamBase = new URL(origin);
-  } catch {
-    return Response.json({ ok: false, error: "API proxy origin is invalid." }, { status: 500 });
+  if (!origin) {
+    return Response.json(
+      { ok: false, error: "API_PROXY_ORIGIN is not configured for this Worker." },
+      { status: 503 }
+    );
   }
 
   const upstreamUrl = new URL(url.pathname + url.search, upstreamBase);
