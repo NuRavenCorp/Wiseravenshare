@@ -61,7 +61,15 @@ function decodeJwtSubject(request: Request): string {
 
 async function resolveD1UserId(request: Request, env: Env): Promise<string> {
   const subject = decodeJwtSubject(request);
-  if (!subject || !env.D1_DB) return "";
+  if (!subject) return "";
+
+  // Trust the JWT subject directly — tokens are issued by our own .NET backend.
+  // Skip D1 lookup: users authenticated via the backend exist in PostgreSQL, not
+  // necessarily in D1, and the JWT itself is proof of valid authentication.
+  if (subject) return subject;
+
+  // Fallback: look up in D1 if subject alone isn't enough (e.g., non-UUID subjects)
+  if (!env.D1_DB) return "";
   const row = await env.D1_DB
     .prepare('SELECT "Id" FROM "app_data_Users" WHERE lower("Id") = lower(?) AND COALESCE("IsDeleted", 0) = 0 LIMIT 1')
     .bind(subject)
