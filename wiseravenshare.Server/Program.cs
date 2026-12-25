@@ -2294,37 +2294,39 @@ var configuredMobileClientOrigins = (mobileClientOrigin ?? string.Empty)
     .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
-var fallbackClientOrigins = new[]
-{
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:8080",
-    "http://127.0.0.1:8080",
-    "https://localhost:5173",
-    "https://127.0.0.1:5173",
-    "http://localhost:5242",
-    "http://127.0.0.1:5242",
-    "https://localhost:7146",
-    "https://127.0.0.1:7146",
-    "https://wise-ravens.com",
-    "https://www.wise-ravens.com",
-    "https://cdn.wise-ravens.com",
-    "https://wiseravenshare.com",
-    "https://www.wiseravenshare.com",
-    "https://nuravencorp.github.io",
-    // Cloudflare Pages / Workers / Tunnel origins
-    "https://wiseravenshare.pages.dev",
-    "https://www.wiseravenshare.pages.dev",
-    // NeuroCentricAI / wiserraven.com cross-site auth
-    "https://wiserraven.com",
-    "https://www.wiserraven.com",
-    "https://neurocentricai-client.pages.dev",
-    "https://wise-ravens.com",
-    "https://www.wise-ravens.com"
-};
+var fallbackClientOrigins = builder.Environment.IsDevelopment()
+    ? new[]
+    {
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "https://localhost:5173",
+        "https://127.0.0.1:5173",
+        "http://localhost:5242",
+        "http://127.0.0.1:5242",
+        "https://localhost:7146",
+        "https://127.0.0.1:7146"
+    }
+    : new[]
+    {
+        "https://wise-ravens.com",
+        "https://www.wise-ravens.com",
+        "https://cdn.wise-ravens.com",
+        "https://wiseravenshare.com",
+        "https://www.wiseravenshare.com",
+        "https://nuravencorp.github.io",
+        "https://wiseravenshare.pages.dev",
+        "https://www.wiseravenshare.pages.dev",
+        "https://wiserraven.com",
+        "https://www.wiserraven.com",
+        "https://neurocentricai-client.pages.dev"
+    };
 var allowedClientOrigins = configuredClientOrigins
     .Concat(configuredMobileClientOrigins)
-    .Concat(fallbackClientOrigins)
+    .Concat(configuredClientOrigins.Length == 0 && configuredMobileClientOrigins.Length == 0
+        ? fallbackClientOrigins
+        : Array.Empty<string>())
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
 var defaultConnectionString = ResolvePrimaryConnectionString(builder.Configuration);
@@ -3124,8 +3126,8 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
     {
-        var configuredIssuer = builder.Configuration["Authentication:Jwt:Issuer"];
-        var configuredAudience = builder.Configuration["Authentication:Jwt:Audience"];
+        var configuredIssuer = Wiseravenshare.Server.Shared.UnifiedAuthExtensions.ResolveJwtIssuer(builder.Configuration);
+        var configuredAudience = Wiseravenshare.Server.Shared.UnifiedAuthExtensions.ResolveJwtAudience(builder.Configuration);
         var validateIssuer = !string.IsNullOrWhiteSpace(configuredIssuer);
         var validateAudience = !string.IsNullOrWhiteSpace(configuredAudience);
 
@@ -3189,28 +3191,6 @@ builder.Services.AddCors(options =>
         if (allowedClientOrigins.Length > 0)
         {
             policy.WithOrigins(allowedClientOrigins)
-                  .AllowCredentials();
-        }
-        else if (builder.Environment.IsDevelopment())
-        {
-            policy.SetIsOriginAllowed(_ => true)
-                  .AllowCredentials();
-        }
-        else
-        {
-            // Fail-safe: locked to known production origins if CLIENT_ORIGIN env var is unset.
-            policy.WithOrigins(
-                      "https://wiseravenshare.com",
-                      "https://www.wiseravenshare.com",
-                      "https://wiseravenshare.pages.dev",
-                      "https://www.wiseravenshare.pages.dev",
-                      "https://wiserraven.com",
-                      "https://www.wiserraven.com",
-                      "https://neurocentricai-client.pages.dev",
-                      "https://wise-ravens.com",
-                      "https://www.wise-ravens.com")
-                  .AllowAnyHeader()
-                  .AllowAnyMethod()
                   .AllowCredentials();
         }
     });

@@ -631,8 +631,8 @@ public class AuthController : ControllerBase
     [AllowAnonymous]
     public IActionResult Status()
     {
-        var jwtIssuerConfigured = !string.IsNullOrWhiteSpace(_configuration["Authentication:Jwt:Issuer"]);
-        var jwtAudienceConfigured = !string.IsNullOrWhiteSpace(_configuration["Authentication:Jwt:Audience"]);
+        var jwtIssuerConfigured = !string.IsNullOrWhiteSpace(UnifiedAuthExtensions.ResolveJwtIssuer(_configuration));
+        var jwtAudienceConfigured = !string.IsNullOrWhiteSpace(UnifiedAuthExtensions.ResolveJwtAudience(_configuration));
         var jwtKey = ResolveJwtKeyFromConfiguration();
         var jwtKeyConfigured = !string.IsNullOrWhiteSpace(jwtKey) && jwtKey.Length >= 32;
 
@@ -2366,8 +2366,8 @@ public class AuthController : ControllerBase
 
     private TokenValidationParameters BuildTokenValidationParameters()
     {
-        var configuredIssuer = _configuration["Authentication:Jwt:Issuer"] ?? _configuration["Jwt:Issuer"];
-        var configuredAudience = _configuration["Authentication:Jwt:Audience"] ?? _configuration["Jwt:Audience"];
+        var configuredIssuer = UnifiedAuthExtensions.ResolveJwtIssuer(_configuration);
+        var configuredAudience = UnifiedAuthExtensions.ResolveJwtAudience(_configuration);
         var jwtKey = GetJwtKey();
 
         var validIssuers = new[] { "Wiseravenshare.Server", "WiseRavenShare", configuredIssuer }
@@ -2416,11 +2416,13 @@ public class AuthController : ControllerBase
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
         var expiresMinutes = int.TryParse(_configuration["Authentication:Jwt:ExpiresMinutes"], out var minutes)
             ? Math.Clamp(minutes, 5, 1440)
-            : 1440; // Default 24h so users are not silently kicked out mid-session
+            : 60;
+        var configuredIssuer = UnifiedAuthExtensions.ResolveJwtIssuer(_configuration);
+        var configuredAudience = UnifiedAuthExtensions.ResolveJwtAudience(_configuration);
 
         var token = new JwtSecurityToken(
-            issuer: _configuration["Authentication:Jwt:Issuer"],
-            audience: _configuration["Authentication:Jwt:Audience"],
+            issuer: configuredIssuer,
+            audience: configuredAudience,
             claims: claims,
             expires: DateTime.UtcNow.AddMinutes(expiresMinutes),
             signingCredentials: credentials);
@@ -2450,8 +2452,10 @@ public class AuthController : ControllerBase
         Response.Cookies.Append(RefreshCookieName, refreshToken, new CookieOptions
         {
             HttpOnly = true,
-            Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Lax,
+            Secure = !HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment() || Request.IsHttps,
+            SameSite = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment()
+                ? SameSiteMode.Lax
+                : SameSiteMode.None,
             Expires = DateTimeOffset.UtcNow.AddDays(RefreshCookieDays),
             Path = "/api/auth"
         });

@@ -435,16 +435,12 @@ public sealed class AuthV2Service : IAuthV2Service
 
     private string GetJwtIssuer()
     {
-        return string.IsNullOrWhiteSpace(_configuration["Authentication:Jwt:Issuer"])
-            ? "wiseravenshare.com"
-            : _configuration["Authentication:Jwt:Issuer"]!;
+        return UnifiedAuthExtensions.ResolveJwtIssuer(_configuration);
     }
 
     private string GetJwtAudience()
     {
-        return string.IsNullOrWhiteSpace(_configuration["Authentication:Jwt:Audience"])
-            ? "wiseravenshare.com"
-            : _configuration["Authentication:Jwt:Audience"]!;
+        return UnifiedAuthExtensions.ResolveJwtAudience(_configuration);
     }
 
     private static bool IsValidEmail(string email)

@@ -40,7 +40,7 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:10000,http://localhost:3000}
       App__PublicBaseUrl: ${APP_PUBLIC_BASE_URL:-http://localhost:10000}
-      Authentication__Jwt__Key: ${Authentication__Jwt__Key:-WRS_Development_JWT_Secret_2026_Change_Me_1234567890}
+      Authentication__Jwt__Key: ${Authentication__Jwt__Key:?Authentication__Jwt__Key is required}
       Persistence__RequireDatabase: ${PERSISTENCE_REQUIRE_DATABASE:-true}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-wiseravenshare_db};Username=${POSTGRES_USER:-wiseravenshare_user};Password=${POSTGRES_PASSWORD:-wiseravenshare_dev_password};SSL Mode=Disable;Trust Server Certificate=true
       PythonMatrixService__BaseUrl: ${PYTHON_MATRIX_BASE_URL:-http://python-matrix-api:8005}

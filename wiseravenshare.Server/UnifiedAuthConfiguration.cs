@@ -39,6 +39,44 @@ public static class UnifiedAuthExtensions
             }
         }
 
-        return "WiseRavenShare_Secret_Key_At_Least_32_Chars_Long_12345!";
+        return string.Empty;
+    }
+
+    public static string ResolveJwtIssuer(IConfiguration configuration)
+    {
+        foreach (var candidate in new[]
+        {
+            configuration["Authentication:Jwt:Issuer"],
+            configuration["Jwt:Issuer"],
+            Environment.GetEnvironmentVariable("Authentication__Jwt__Issuer")
+        })
+        {
+            var value = (candidate ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+        }
+
+        return string.Empty;
+    }
+
+    public static string ResolveJwtAudience(IConfiguration configuration)
+    {
+        foreach (var candidate in new[]
+        {
+            configuration["Authentication:Jwt:Audience"],
+            configuration["Jwt:Audience"],
+            Environment.GetEnvironmentVariable("Authentication__Jwt__Audience")
+        })
+        {
+            var value = (candidate ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+        }
+
+        return string.Empty;
     }
 }

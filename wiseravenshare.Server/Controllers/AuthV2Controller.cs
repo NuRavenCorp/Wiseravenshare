@@ -174,8 +174,10 @@ public sealed class AuthV2Controller : ControllerBase
         Response.Cookies.Append(RefreshCookieName, refreshToken, new CookieOptions
         {
             HttpOnly = true,
-            Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Lax,
+            Secure = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsProduction() || Request.IsHttps,
+            SameSite = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment()
+                ? SameSiteMode.Lax
+                : SameSiteMode.None,
             Expires = DateTimeOffset.UtcNow.AddDays(RefreshCookieDays),
             Path = "/api/auth-v2"
         });

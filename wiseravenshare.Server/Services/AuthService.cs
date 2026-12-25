@@ -201,9 +201,9 @@ namespace Wiseravenshare.Server.Services
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = new SymmetricSecurityKey(key),
                     ValidateIssuer = true,
-                    ValidIssuer = _configuration["Authentication:Jwt:Issuer"],
+                    ValidIssuer = UnifiedAuthExtensions.ResolveJwtIssuer(_configuration),
                     ValidateAudience = true,
-                    ValidAudience = _configuration["Authentication:Jwt:Audience"],
+                    ValidAudience = UnifiedAuthExtensions.ResolveJwtAudience(_configuration),
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.Zero
                 };
@@ -323,8 +323,8 @@ namespace Wiseravenshare.Server.Services
             };
 
             var token = new JwtSecurityToken(
-                issuer: _configuration["Authentication:Jwt:Issuer"] ?? "wiseravenshare.com",
-                audience: _configuration["Authentication:Jwt:Audience"] ?? "wiseravenshare.com",
+                issuer: UnifiedAuthExtensions.ResolveJwtIssuer(_configuration),
+                audience: UnifiedAuthExtensions.ResolveJwtAudience(_configuration),
                 claims: claims,
                 expires: DateTime.UtcNow.AddMinutes(15),
                 signingCredentials: credentials
@@ -382,9 +382,9 @@ namespace Wiseravenshare.Server.Services
                 var tokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateAudience = true,
-                    ValidAudience = _configuration["Authentication:Jwt:Audience"],
+                    ValidAudience = UnifiedAuthExtensions.ResolveJwtAudience(_configuration),
                     ValidateIssuer = true,
-                    ValidIssuer = _configuration["Authentication:Jwt:Issuer"],
+                    ValidIssuer = UnifiedAuthExtensions.ResolveJwtIssuer(_configuration),
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(GetJwtKey())),
                     ValidateLifetime = false // Don't validate expiration for refresh
