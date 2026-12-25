@@ -813,6 +813,7 @@ export const apiClient = {
       const loginIdentifier = String(identifier || "").trim();
       const data = await requestJson("/api/auth/login", {
         method: "POST",
+        omitAuth: true,
         body: JSON.stringify({
           email: loginIdentifier,
           usernameOrEmail: loginIdentifier,
@@ -835,6 +836,7 @@ export const apiClient = {
     async register(payload) {
       return requestJson("/api/auth/register", {
         method: "POST",
+        omitAuth: true,
         body: JSON.stringify(payload),
       });
     },

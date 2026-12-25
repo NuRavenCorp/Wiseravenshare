@@ -422,7 +422,7 @@ public class AuthController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(incomingRefreshToken))
         {
-            return BadRequest(new { message = "Refresh token is required." });
+            return Unauthorized(new { message = "Refresh token is required." });
         }
 
         var storedRecord = _refreshTokenStore.Find(incomingRefreshToken);
