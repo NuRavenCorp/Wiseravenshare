@@ -11,22 +11,22 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/hubs': {
-        target: 'http://localhost:5242',
+        target: 'http://localhost:10000',
         changeOrigin: true,
         ws: true,
       },
       '/hubs': {
-        target: 'http://localhost:5242',
+        target: 'http://localhost:10000',
         changeOrigin: true,
         ws: true,
       },
       '/api': {
-        target: 'http://localhost:5242',
+        target: 'http://localhost:10000',
         changeOrigin: true,
         ws: true,
       },
       '/uploads': {
-        target: 'http://localhost:5242',
+        target: 'http://localhost:10000',
         changeOrigin: true,
       },
     },
