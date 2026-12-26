@@ -114,7 +114,7 @@ export default function TodaysVibe() {
     }
   };
 
-  const topMood = distribution[0] ? MOOD_MAP[distribution[0].mood] : null;
+  const topMood = distribution[0] ? MOOD_MAP[distribution[0].mood] || null : null;
   const maxCount = distribution[0]?.count || 1;
 
   if (loading) {
@@ -260,9 +260,9 @@ export default function TodaysVibe() {
                   key={v.id}
                   className="flex items-start gap-3 p-3 rounded-xl border border-border bg-card/40"
                 >
-                  <span className="text-xl shrink-0">{mood.emoji}</span>
+                  <span className="text-xl shrink-0">{mood?.emoji || "✨"}</span>
                   <div className="min-w-0">
-                    <p className={`text-sm font-medium ${mood.color}`}>{mood.label}</p>
+                    <p className={`text-sm font-medium ${mood?.color || "text-muted-foreground"}`}>{mood?.label || "Unknown"}</p>
                     {v.note && (
                       <p className="text-sm text-muted-foreground mt-0.5 break-words">
                         {v.note}

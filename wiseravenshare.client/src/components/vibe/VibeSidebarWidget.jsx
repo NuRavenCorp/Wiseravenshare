@@ -45,7 +45,9 @@ export default function VibeSidebarWidget() {
       ]);
       const rows = (agg.rows || []).sort((a, b) => b.count - a.count);
       setFlockCount(rows.reduce((s, r) => s + r.count, 0));
-      setFlockTop(rows[0] ? MOOD_MAP[rows[0].mood] : null);
+      const topRow = rows[0];
+      const topMood = topRow ? MOOD_MAP[topRow.mood] : null;
+      setFlockTop(topMood || null);
       const mine = (myVibePage?.items || [])[0] || null;
       setMyVibe(mine);
     } catch {

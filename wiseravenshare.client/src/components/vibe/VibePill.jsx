@@ -25,7 +25,10 @@ export default function VibePill() {
       .then((agg) => {
         if (!active) return;
         const rows = (agg.rows || []).sort((a, b) => b.count - a.count);
-        if (rows[0]) setTop({ mood: MOOD_MAP[rows[0].mood], count: rows[0].count });
+        if (rows[0]) {
+          const mood = MOOD_MAP[rows[0].mood];
+          if (mood) setTop({ mood, count: rows[0].count });
+        }
       })
       .catch(() => {});
     return () => { active = false; };
