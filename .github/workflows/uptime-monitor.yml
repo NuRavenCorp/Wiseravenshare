@@ -1,0 +1,124 @@
+name: Uptime Monitor & Auto-Recovery
+
+on:
+  schedule:
+    # Run every 5 minutes
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check API Health (api.wiseravenshare.com)
+        id: api-health
+        continue-on-error: true
+        run: |
+          echo "Checking API health at https://api.wiseravenshare.com/api/health"
+          RESPONSE=$(curl -s -w "\n%{http_code}" https://api.wiseravenshare.com/api/health)
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | head -n-1)
+          
+          echo "HTTP Status: $HTTP_CODE"
+          echo "Response: $BODY"
+          
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "status=healthy" >> $GITHUB_OUTPUT
+            exit 0
+          else
+            echo "status=unhealthy" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+      - name: Check Website Health (wiseravenshare.com)
+        id: web-health
+        continue-on-error: true
+        run: |
+          echo "Checking website at https://wiseravenshare.com"
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" https://wiseravenshare.com)
+          
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "status=healthy" >> $GITHUB_OUTPUT
+          else
+            echo "HTTP Status: $HTTP_CODE"
+            echo "status=unhealthy" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Trigger API Recovery if Unhealthy
+        if: steps.api-health.outputs.status == 'unhealthy'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            console.log('API is unhealthy. Triggering recovery workflow...');
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'api-recovery.yml',
+              ref: 'main'
+            });
+
+      - name: Send Slack Notification - API Down
+        if: failure() && steps.api-health.outputs.status == 'unhealthy'
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "🚨 WiseRavenShare API Down",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*🚨 WiseRavenShare API Down*\n\n*Service:* api.wiseravenshare.com\n*Status:* Unhealthy\n*Action:* Auto-recovery triggered\n*Time:* <!date^${{ github.event.repository.updated_at }}^{date_num} {time_secs}|${{ github.event.repository.updated_at }}>"
+                  }
+                },
+                {
+                  "type": "actions",
+                  "elements": [
+                    {
+                      "type": "button",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "View Workflow"
+                      },
+                      "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                    }
+                  ]
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+      - name: Send Slack Notification - All Healthy
+        if: steps.api-health.outputs.status == 'healthy' && steps.web-health.outputs.status == 'healthy'
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "✅ WiseRavenShare All Systems Healthy",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*✅ WiseRavenShare All Systems Healthy*\n\n*API:* api.wiseravenshare.com - Operational\n*Website:* wiseravenshare.com - Operational"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+  log-metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log Uptime Metrics
+        run: |
+          echo "Logging uptime check at $(date)"
+          echo "Timestamp: $(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> uptime.log

@@ -1,0 +1,128 @@
+name: API Recovery & Auto-Restart
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  recover-api:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Get App Details
+        id: app-info
+        run: |
+          APP_ID="${{ secrets.DIGITALOCEAN_APP_ID }}"
+          echo "Fetching app details for: $APP_ID"
+          doctl apps get "$APP_ID" --format ID,DefaultIngress,Phase --no-header
+
+      - name: Check Current App Status
+        id: app-status
+        run: |
+          APP_ID="${{ secrets.DIGITALOCEAN_APP_ID }}"
+          PHASE=$(doctl apps get "$APP_ID" --format Phase --no-header)
+          echo "Current phase: $PHASE"
+          echo "phase=$PHASE" >> $GITHUB_OUTPUT
+
+      - name: Restart API Component
+        if: steps.app-status.outputs.phase != 'ACTIVE'
+        run: |
+          APP_ID="${{ secrets.DIGITALOCEAN_APP_ID }}"
+          echo "Current phase: ${{ steps.app-status.outputs.phase }}"
+          echo "Triggering redeployment..."
+          doctl apps create-deployment "$APP_ID" --wait
+
+      - name: Verify Recovery
+        id: verify
+        run: |
+          echo "Waiting 30 seconds for service to stabilize..."
+          sleep 30
+          
+          echo "Checking API health..."
+          RESPONSE=$(curl -s -w "\n%{http_code}" https://api.wiseravenshare.com/api/health)
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | head -n-1)
+          
+          echo "HTTP Status: $HTTP_CODE"
+          echo "Response: $BODY"
+          
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "recovery=success" >> $GITHUB_OUTPUT
+          else
+            echo "recovery=failed" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Send Recovery Success Notification
+        if: steps.verify.outputs.recovery == 'success'
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "✅ WiseRavenShare API Recovered",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*✅ WiseRavenShare API Successfully Recovered*\n\n*Service:* api.wiseravenshare.com\n*Status:* Healthy\n*Action:* Auto-recovery completed\n*Time:* <!date^${{ github.event.repository.updated_at }}^{date_num} {time_secs}|${{ github.event.repository.updated_at }}>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+      - name: Send Recovery Failed Notification
+        if: steps.verify.outputs.recovery == 'failed'
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "🚨 WiseRavenShare API Recovery Failed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*🚨 WiseRavenShare API Recovery Failed*\n\n*Service:* api.wiseravenshare.com\n*Status:* Still Unhealthy\n*Action:* Manual intervention required\n*Time:* <!date^${{ github.event.repository.updated_at }}^{date_num} {time_secs}|${{ github.event.repository.updated_at }}>"
+                  }
+                },
+                {
+                  "type": "actions",
+                  "elements": [
+                    {
+                      "type": "button",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "View Workflow"
+                      },
+                      "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                    },
+                    {
+                      "type": "button",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "DigitalOcean Console"
+                      },
+                      "url": "https://cloud.digitalocean.com"
+                    }
+                  ]
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+
+      - name: Fail if Recovery Failed
+        if: steps.verify.outputs.recovery == 'failed'
+        run: exit 1
