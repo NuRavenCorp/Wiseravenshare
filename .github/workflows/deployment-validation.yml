@@ -14,40 +14,27 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify DigitalOcean App Status
-        id: app-status
-        run: |
-          APP_ID="${{ secrets.DIGITALOCEAN_APP_ID }}"
-          echo "Checking DigitalOcean App: $APP_ID"
-          
-          # Install doctl if not available
-          if ! command -v doctl &> /dev/null; then
-            echo "Installing doctl..."
-            cd ~
-            wget https://github.com/digitalocean/doctl/releases/download/v1.98.1/doctl-1.98.1-linux-amd64.tar.gz
-            tar xf ~/doctl-1.98.1-linux-amd64.tar.gz
-            sudo mv ~/doctl /usr/local/bin
-          fi
-
-      - name: Install doctl
-        uses: digitalocean/action-doctl@v2
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+          node-version: '18'
 
-      - name: Check App Phase
-        id: phase
-        run: |
-          APP_ID="${{ secrets.DIGITALOCEAN_APP_ID }}"
-          PHASE=$(doctl apps get "$APP_ID" --format Phase --no-header)
-          echo "Phase: $PHASE"
-          echo "phase=$PHASE" >> $GITHUB_OUTPUT
+      - name: Install Wrangler CLI
+        run: npm install -g wrangler
 
-      - name: Get Latest Deployment Info
-        if: success()
+      - name: Check Cloudflare Worker Status
+        id: worker-status
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          APP_ID="${{ secrets.DIGITALOCEAN_APP_ID }}"
-          echo "=== Latest Deployments ==="
-          doctl apps list-deployments "$APP_ID" --format ID,Phase,CreatedAt --no-header --limit 3
+          echo "Checking Cloudflare Worker deployment status..."
+          
+          # Get list of recent deployments
+          echo "Fetching recent deployments..."
+          wrangler deployments list --env production 2>&1 || echo "Could not fetch deployments (may require auth)"
+          
+          echo "worker_status=checked" >> $GITHUB_OUTPUT
 
       - name: Check Component Health
         id: health
@@ -56,15 +43,16 @@ jobs:
           
           # API Health
           echo "Checking API..."
-          API_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://api.wiseravenshare.com/api/health)
-          echo "API Status: $API_STATUS"
+          API_RESPONSE=$(curl -s -w "\n%{http_code}" https://api.wiseravenshare.com/api/health)
+          API_CODE=$(echo "$API_RESPONSE" | tail -n1)
+          echo "API Status: $API_CODE"
           
           # Website Health
           echo "Checking Website..."
-          WEB_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://wiseravenshare.com)
-          echo "Website Status: $WEB_STATUS"
+          WEB_CODE=$(curl -s -o /dev/null -w "%{http_code}" https://wiseravenshare.com)
+          echo "Website Status: $WEB_CODE"
           
-          if [ "$API_STATUS" = "200" ] && [ "$WEB_STATUS" = "200" ]; then
+          if [ "$API_CODE" = "200" ] && [ "$WEB_CODE" = "200" ]; then
             echo "health=healthy" >> $GITHUB_OUTPUT
           else
             echo "health=degraded" >> $GITHUB_OUTPUT
@@ -80,7 +68,7 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               title: '🚨 Deployment Health Check Failed',
-              body: `Automated health check failed at ${new Date().toISOString()}\n\n- **API Status**: Check logs\n- **Website Status**: Check logs\n- **App Phase**: ${{ steps.phase.outputs.phase }}\n\nPlease investigate and restart services if needed.`,
+              body: `Automated health check failed at ${new Date().toISOString()}\n\n- **API Status**: Check logs\n- **Website Status**: Check logs\n- **Platform**: Cloudflare Workers\n\nPlease investigate and redeploy if needed.`,
               labels: ['🚨 critical', 'deployment', 'automated']
             });
 
@@ -127,7 +115,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "*📊 Hourly Deployment Validation Report*\n\n*App Phase:* `${{ steps.phase.outputs.phase }}`\n*Health Status:* `${{ steps.health.outputs.health }}`\n*Timestamp:* <!date^$(date +%s)^{date_num} {time_secs}|$(date)>"
+                    "text": "*📊 Hourly Deployment Validation Report*\n\n*Platform:* Cloudflare Workers\n*Health Status:* `${{ steps.health.outputs.health }}`\n*Timestamp:* <!date^$(date +%s)^{date_num} {time_secs}|$(date)>"
                   }
                 }
               ]
