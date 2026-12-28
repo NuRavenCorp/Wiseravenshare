@@ -307,6 +307,69 @@ wrangler deployments list
 
 ---
 
+## 🗄️ Local PostgreSQL Full Schema for `wiseravenshare_db` (Copy/Paste)
+
+Use this when you want the complete local Postgres schema + data from:
+
+- `./_migrations/wiseravenshare-db-full.sql`
+
+```powershell
+# 1) Create app role (safe to rerun)
+psql -h localhost -U postgres -d postgres -c "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='wiseravenshare_app') THEN CREATE ROLE wiseravenshare_app LOGIN PASSWORD 'change_me_now'; END IF; END $$;"
+
+# 2) Recreate DB owned by app role
+psql -h localhost -U postgres -d postgres -c "DROP DATABASE IF EXISTS wiseravenshare_db;"
+psql -h localhost -U postgres -d postgres -c "CREATE DATABASE wiseravenshare_db OWNER wiseravenshare_app;"
+
+# 3) Enable vector extension in target DB
+psql -h localhost -U postgres -d wiseravenshare_db -c "CREATE EXTENSION IF NOT EXISTS vector;"
+
+# 4) Restore full schema + data
+psql -h localhost -U postgres -d wiseravenshare_db -f "F:\NuRavenCorp\wiseravenshare\_migrations\wiseravenshare-db-full.sql"
+
+# 5) Verify tables loaded
+psql -h localhost -U postgres -d wiseravenshare_db -c "SELECT schemaname, count(*) AS tables FROM pg_tables WHERE schemaname IN ('app_data','identity') GROUP BY schemaname ORDER BY schemaname;"
+```
+
+If you prefer the custom dump file instead:
+
+```powershell
+pg_restore -h localhost -U postgres -d wiseravenshare_db --clean --if-exists --no-owner --role=wiseravenshare_app "F:\NuRavenCorp\wiseravenshare\_migrations\wiseravenshare-db-full.dump"
+```
+
+Paste this directly inside a `psql` shell if preferred:
+
+```sql
+\set ON_ERROR_STOP on
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wiseravenshare_app') THEN
+    CREATE ROLE wiseravenshare_app LOGIN PASSWORD 'change_me_now';
+  END IF;
+END
+$$;
+
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = 'wiseravenshare_db'
+  AND pid <> pg_backend_pid();
+
+DROP DATABASE IF EXISTS wiseravenshare_db;
+CREATE DATABASE wiseravenshare_db OWNER wiseravenshare_app;
+\c wiseravenshare_db
+CREATE EXTENSION IF NOT EXISTS vector;
+\i F:/NuRavenCorp/wiseravenshare/_migrations/wiseravenshare-db-full.sql
+
+SELECT schemaname, count(*) AS tables
+FROM pg_tables
+WHERE schemaname IN ('app_data','identity')
+GROUP BY schemaname
+ORDER BY schemaname;
+```
+
+---
+
 ## 📚 Documentation Files
 
 After setup, refer to:
