@@ -241,3 +241,64 @@
 .deck-transport-btn { border-radius: 6px; width: 36px; height: 34px; }
 .deck-main-btn { width: 43px; height: 39px; background: linear-gradient(180deg, #a66be8, #7141a8); color: #fff; border-color: #b589df; box-shadow: 0 3px 0 #382149, 0 0 13px #8d52e044; }
 .deck-main-btn:hover { background: linear-gradient(180deg, #b782f2, #8050b9); }
+
+/* Mobile and iOS layout calibration */
+html[data-mobile-layout="true"] {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html[data-mobile-layout="true"] body {
+  min-width: 320px;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-mobile-layout="true"] .app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html[data-mobile-layout="true"] button,
+html[data-mobile-layout="true"] a,
+html[data-mobile-layout="true"] input,
+html[data-mobile-layout="true"] select,
+html[data-mobile-layout="true"] textarea {
+  touch-action: manipulation;
+}
+
+html[data-ios="true"] {
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-ios="true"] input,
+html[data-ios="true"] select,
+html[data-ios="true"] textarea {
+  font-size: 16px;
+}
+
+@media (max-width: 767px) {
+  html[data-mobile-layout="true"] .app-shell > header,
+  html[data-mobile-layout="true"] main {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  html[data-mobile-layout="true"] .app-shell > header {
+    height: calc(4rem + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  html[data-mobile-layout="true"] .app-shell main {
+    padding-top: 1.25rem;
+    padding-bottom: 1.25rem;
+  }
+
+  html[data-mobile-layout="true"] [class*="min-h-screen"] {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+}
