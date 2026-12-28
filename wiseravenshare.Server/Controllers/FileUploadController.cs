@@ -36,6 +36,11 @@ public class MediaController : ControllerBase
             [".gif"]  = ["image/gif"],
             [".heic"] = ["image/heic", "image/heif"],
             [".heif"] = ["image/heif", "image/heic"],
+            [".bmp"]  = ["image/bmp"],
+            [".tif"]  = ["image/tiff"],
+            [".tiff"] = ["image/tiff"],
+            [".avif"] = ["image/avif"],
+            [".jfif"] = ["image/jpeg"],
             [".mp3"]  = ["audio/mpeg", "audio/mp3", "audio/x-mpeg"],
             [".wav"]  = ["audio/wav", "audio/wave", "audio/x-wav"],
             [".m4a"]  = ["audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac"],
@@ -170,7 +175,8 @@ public class MediaController : ControllerBase
         var isAudio = extension is
             ".mp3" or ".wav" or ".m4a" or ".aac" or ".ogg" or ".oga"
             or ".flac" or ".wma" or ".aiff" or ".aif" or ".opus" or ".caf";
-        var isPhoto = extension is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".heic" or ".heif";
+        var isPhoto = extension is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".heic" or ".heif"
+            or ".bmp" or ".tif" or ".tiff" or ".avif" or ".jfif";
         if (upload.PublishToYouTube && string.IsNullOrWhiteSpace(upload.YouTubeChannelOrEmail))
         {
             return BadRequest("YouTube details are required when publishing to YouTube.");
@@ -523,9 +529,10 @@ public class MediaController : ControllerBase
         {
             ".mp4" or ".mov" or ".webm" or ".avi" or ".mkv" or ".m4v"
                 or ".mpg" or ".mpeg" or ".3gp" or ".3g2" or ".ts" or ".m2ts" or ".flv" => "videos",
-            ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".heic" or ".heif" => "photos",
+            ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".heic" or ".heif"
+                or ".bmp" or ".tif" or ".tiff" or ".avif" or ".jfif" => "photos",
             ".mp3" or ".wav" or ".m4a" or ".aac" or ".ogg" or ".oga"
-                or ".flac" or ".wma" or ".aiff" or ".aif" or ".opus" or ".caf" => "audio",
+                or ".flac" or ".wma" or ".aiff" or ".aif" or ".opus" or ".caf" => "music",
             _ => "media"
         };
 

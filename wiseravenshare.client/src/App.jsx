@@ -42,11 +42,22 @@ import AdminRoute from '@/components/AdminRoute';
 import CreatePostButton from '@/components/feed/CreatePostButton';
 import { MediaExperienceProvider } from '@/components/media/MediaExperience';
 import { AccessGateProvider } from '@/components/common/FeatureGate';
+import { detectMobileDevice } from '@/lib/mobileDetection';
 
 // Adds bottom padding when the mini player is visible so content isn't hidden
 function PlayerBarSpacer() {
   const { currentTrack } = usePlayer();
   return currentTrack ? <div className="h-16" aria-hidden="true" /> : null;
+}
+
+function AutoMobileRoute() {
+  const { isMobile } = detectMobileDevice();
+  return isMobile ? <Navigate to="/mobile" replace /> : <Home />;
+}
+
+function MobileHomeRoute() {
+  const { isMobile } = detectMobileDevice();
+  return isMobile ? <Home /> : <Navigate to="/" replace />;
 }
 
 const AuthenticatedApp = () => {
@@ -79,7 +90,8 @@ const AuthenticatedApp = () => {
       <PlayerBarSpacer />
       <Routes>
         {/* Add your page Route elements here */}
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<AutoMobileRoute />} />
+        <Route path="/mobile" element={<MobileHomeRoute />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />

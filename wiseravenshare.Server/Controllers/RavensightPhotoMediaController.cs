@@ -233,9 +233,7 @@ public sealed class RavensightPhotoMediaController : ControllerBase
         var userStorageIdentity = ResolveUserStorageIdentity(userId);
         // Force user-scoped library path: users/{userStorageIdentity}/media/photos
         var libraryDestination = $"users/{userStorageIdentity}/media/photos";
-        var resolved = string.IsNullOrWhiteSpace(dto.DestinationFolder)
-            ? libraryDestination
-            : StoragePathResolver.EnsureUserScopedDestination(dto.DestinationFolder, userStorageIdentity);
+        var resolved = libraryDestination;
         RavensightSavedMediaFile saved;
         try
         {

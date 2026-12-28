@@ -1190,6 +1190,31 @@ export const apiClient = {
       return requestJson("/api/ravensight/media/backup", { method: "POST" });
     },
     uploadMedia(file, fields = {}) {
+      if (!file) {
+        throw new Error("No file provided for upload.");
+      }
+
+      const extension = file.name?.split(".").pop()?.toLowerCase() || "";
+      const isVideo = file.type?.startsWith("video/")
+        || ["mp4", "mov", "webm", "m4v", "avi", "mkv", "mpg", "mpeg", "3gp", "3g2", "ts", "m2ts", "hevc", "h264", "h265", "qt", "wmv"].includes(extension);
+      const isMusic = file.type?.startsWith("audio/")
+        || ["mp3", "wav", "m4a", "aac", "flac", "ogg", "wma", "aiff", "aif", "oga", "opus", "caf"].includes(extension);
+      const isPhoto = file.type?.startsWith("image/")
+        || ["jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp", "tif", "tiff", "avif", "jfif"].includes(extension);
+
+      if (isVideo) {
+        return apiClient.ravensightMedia.uploadVideo(file, fields);
+      }
+      if (isMusic) {
+        return apiClient.ravensightMedia.uploadMusic(file, fields);
+      }
+      if (isPhoto) {
+        return apiClient.ravensightMedia.uploadPhoto(file, {
+          ...fields,
+          caption: fields.caption || fields.title || file.name?.replace(/\.[^/.]+$/, "") || "",
+        });
+      }
+
       return uploadViaMediaController(file, fields);
     },
     listMusic() {

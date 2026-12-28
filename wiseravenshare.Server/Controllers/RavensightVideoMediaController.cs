@@ -296,6 +296,8 @@ public sealed class RavensightVideoMediaController : ControllerBase
         }
 
         dto.File = file;
+        var userStorageIdentity = ResolveUserStorageIdentity(userId);
+        dto.DestinationFolder = $"users/{userStorageIdentity}/media/videos";
 
         var privacy = PrivacyStatus.Unlisted;
         if (!string.IsNullOrWhiteSpace(dto.Privacy)
